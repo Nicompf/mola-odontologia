@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Calendar, MessageCircle, Plus, Trash2, X } from "lucide-react";
+import { Calendar, MessageCircle, Pencil, Plus, Trash2, X } from "lucide-react";
 import { PanelShell } from "@/components/PanelShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { APPOINTMENT_STATUSES, formatDateAR, todayISO } from "@/lib/format";
@@ -54,6 +54,7 @@ export default function TurnosPage() {
   const [dateFilter, setDateFilter] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<string>("Todos");
   const [showModal, setShowModal] = useState(false);
+  const [editingAppointment, setEditingAppointment] = useState<Appointment | null>(null);
 
   // Form
   const [selectedPatientId, setSelectedPatientId] = useState("");
@@ -64,6 +65,8 @@ export default function TurnosPage() {
   const [time, setTime] = useState("10:00");
   const [treatment, setTreatment] = useState("Consulta / Control");
   const [insuranceName, setInsuranceName] = useState("Particular");
+  const [affiliateNumber, setAffiliateNumber] = useState("");
+  const [status, setStatus] = useState("Confirmado");
   const [notes, setNotes] = useState("");
 
   const [reloadTick, setReloadTick] = useState(0);
@@ -117,33 +120,84 @@ export default function TurnosPage() {
     }
   }
 
-  async function createAppointment(e: React.FormEvent) {
+  function closeModal() {
+    setShowModal(false);
+    setEditingAppointment(null);
+  }
+
+  function openCreateModal() {
+    setEditingAppointment(null);
+    setSelectedPatientId("");
+    setPatientName("");
+    setPatientPhone("");
+    setProfessionalId(professionals[0] ? String(professionals[0].id) : "");
+    setDate(dateFilter || todayISO());
+    setTime("10:00");
+    setTreatment("Consulta / Control");
+    setInsuranceName("Particular");
+    setAffiliateNumber("");
+    setStatus("Confirmado");
+    setNotes("");
+    setShowModal(true);
+  }
+
+  function openEditModal(appt: Appointment) {
+    setEditingAppointment(appt);
+    setSelectedPatientId(appt.patient_id ? String(appt.patient_id) : "");
+    setPatientName(appt.patient_name);
+    setPatientPhone(appt.patient_phone);
+    setProfessionalId(
+      appt.professional_id
+        ? String(appt.professional_id)
+        : (professionals.find((p) => p.name === appt.professional_name)?.id
+            ? String(professionals.find((p) => p.name === appt.professional_name)!.id)
+            : (professionals[0] ? String(professionals[0].id) : ""))
+    );
+    setDate(appt.date);
+    setTime(appt.time);
+    setTreatment(appt.treatment);
+    setInsuranceName(appt.insurance_name || "Particular");
+    setAffiliateNumber(appt.affiliate_number ?? "");
+    setStatus(appt.status || "Confirmado");
+    setNotes(appt.notes ?? "");
+    setShowModal(true);
+  }
+
+  async function saveAppointment(e: React.FormEvent) {
     e.preventDefault();
     const prof = professionals.find((p) => String(p.id) === professionalId);
-    const res = await fetch("/api/appointments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        patient_id: selectedPatientId ? Number(selectedPatientId) : null,
-        patient_name: patientName,
-        patient_phone: patientPhone,
-        professional_id: professionalId ? Number(professionalId) : null,
-        professional_name: prof?.name ?? "",
-        date,
-        time,
-        treatment,
-        insurance_name: insuranceName,
-        status: "Confirmado",
-        source: "Panel",
-        notes,
-      }),
-    });
+    const payload = {
+      patient_id: selectedPatientId ? Number(selectedPatientId) : null,
+      patient_name: patientName,
+      patient_phone: patientPhone,
+      professional_id: professionalId ? Number(professionalId) : null,
+      professional_name: prof?.name ?? editingAppointment?.professional_name ?? "",
+      date,
+      time,
+      treatment,
+      insurance_name: insuranceName,
+      affiliate_number: affiliateNumber,
+      status,
+      notes,
+    };
+
+    const res = editingAppointment
+      ? await fetch(`/api/appointments/${editingAppointment.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        })
+      : await fetch("/api/appointments", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...payload,
+            source: "Panel",
+          }),
+        });
+
     if (res.ok) {
-      setShowModal(false);
-      setSelectedPatientId("");
-      setPatientName("");
-      setPatientPhone("");
-      setNotes("");
+      closeModal();
       await loadData();
     }
   }
@@ -196,7 +250,7 @@ export default function TurnosPage() {
       subtitle="Administrá turnos presenciales y solicitudes online"
       actions={
         <button
-          onClick={() => setShowModal(true)}
+          onClick={openCreateModal}
           className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 shadow-sm"
         >
           <Plus className="h-4 w-4" />
@@ -286,6 +340,9 @@ export default function TurnosPage() {
                   <td className="px-4 py-3.5">
                     <p className="font-medium text-slate-800 dark:text-slate-200">{appt.treatment}</p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">{appt.professional_name}</p>
+                    {appt.notes && (
+                      <p className="text-[11px] text-slate-400 mt-0.5">{appt.notes}</p>
+                    )}
                   </td>
                   <td className="px-4 py-3.5 text-xs font-medium text-slate-700 dark:text-slate-300">
                     <p>{appt.insurance_name}</p>
@@ -312,6 +369,14 @@ export default function TurnosPage() {
                   <td className="px-4 py-3.5 text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1.5">
                       <button
+                        onClick={() => openEditModal(appt)}
+                        title="Editar turno"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Editar
+                      </button>
+                      <button
                         onClick={() => sendWhatsApp(appt)}
                         title="Enviar recordatorio por WhatsApp Web"
                         className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
@@ -335,21 +400,23 @@ export default function TurnosPage() {
         </table>
       </div>
 
-      {/* Modal Nuevo Turno */}
+      {/* Modal Nuevo / Editar Turno */}
       {showModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-              <h2 className="font-bold text-lg text-slate-900 dark:text-slate-100">Agendar Nuevo Turno</h2>
+              <h2 className="font-bold text-lg text-slate-900 dark:text-slate-100">
+                {editingAppointment ? "Editar Turno" : "Agendar Nuevo Turno"}
+              </h2>
               <button
-                onClick={() => setShowModal(false)}
-                className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:bg-slate-800"
+                onClick={closeModal}
+                className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <form onSubmit={createAppointment} className="space-y-3.5">
+            <form onSubmit={saveAppointment} className="space-y-3.5">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Seleccionar paciente existente (opcional)
@@ -448,6 +515,41 @@ export default function TurnosPage() {
                       </option>
                     ))}
                     <option value="Particular">Particular</option>
+                    {insuranceName &&
+                      insuranceName !== "Particular" &&
+                      !insurances.some((ins) => ins.name === insuranceName) && (
+                        <option value={insuranceName}>{insuranceName}</option>
+                      )}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    N° Afiliado (opcional)
+                  </label>
+                  <input
+                    value={affiliateNumber}
+                    onChange={(e) => setAffiliateNumber(e.target.value)}
+                    placeholder="Si tiene Obra Social"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Estado
+                  </label>
+                  <select
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white dark:bg-slate-900"
+                  >
+                    {APPOINTMENT_STATUSES.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -476,7 +578,7 @@ export default function TurnosPage() {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowModal(false)}
+                  onClick={closeModal}
                   className="rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
                 >
                   Cancelar
@@ -485,7 +587,7 @@ export default function TurnosPage() {
                   type="submit"
                   className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
                 >
-                  Guardar Turno
+                  {editingAppointment ? "Guardar Cambios" : "Guardar Turno"}
                 </button>
               </div>
             </form>
