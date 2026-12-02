@@ -1,6 +1,10 @@
 import { NextRequest } from "next/server";
 import { requireApiAuth } from "@/lib/auth-server";
-import { parseBudgetOptions, sanitizeBudgetItems } from "@/lib/budgets-shared";
+import {
+  parseBudgetOptions,
+  resolveBudgetStatusAfterPaymentRevert,
+  sanitizeBudgetItems,
+} from "@/lib/budgets-shared";
 import { getDb } from "@/lib/db";
 import { todayISO } from "@/lib/format";
 
@@ -38,8 +42,59 @@ export async function PATCH(
     return Response.json({ error: "Presupuesto no encontrado." }, { status: 404 });
   }
 
-  // Si viene payment_amount, registramos el cobro en caja y actualizamos paid_amount
-  if (body.payment_amount !== undefined && Number(body.payment_amount) > 0) {
+  // Si viene action === "revert_payment", revertimos el cobro en caja y recalculamos paid_amount/status
+  if (body.action === "revert_payment") {
+    const revertAll = Boolean(body.revert_all);
+    const paymentId = body.payment_id ? Number(body.payment_id) : null;
+
+    const revertError = await db.transaction(async (tx) => {
+      let newPaid = 0;
+
+      if (revertAll) {
+        await tx
+          .prepare("DELETE FROM cash_movements WHERE budget_id = ? AND type = 'ingreso'")
+          .run(budgetId);
+        newPaid = 0;
+      } else if (paymentId) {
+        const paymentRow = await tx
+          .prepare("SELECT id, amount FROM cash_movements WHERE id = ? AND budget_id = ? AND type = 'ingreso'")
+          .get<{ id: number; amount: number }>(paymentId, budgetId);
+        if (!paymentRow) {
+          return "Cobro no encontrado para este presupuesto.";
+        }
+        await tx.prepare("DELETE FROM cash_movements WHERE id = ? AND budget_id = ?").run(paymentId, budgetId);
+        newPaid = Math.max(0, Number(existing.paid_amount) - Number(paymentRow.amount));
+      } else {
+        const latest = await tx
+          .prepare("SELECT id, amount FROM cash_movements WHERE budget_id = ? AND type = 'ingreso' ORDER BY id DESC LIMIT 1")
+          .get<{ id: number; amount: number }>(budgetId);
+        if (latest) {
+          await tx.prepare("DELETE FROM cash_movements WHERE id = ? AND budget_id = ?").run(latest.id, budgetId);
+          newPaid = Math.max(0, Number(existing.paid_amount) - Number(latest.amount));
+        } else {
+          newPaid = 0;
+        }
+      }
+
+      const nextStatus = resolveBudgetStatusAfterPaymentRevert(
+        existing.status,
+        newPaid,
+        Number(existing.total_amount)
+      );
+
+      await tx.prepare("UPDATE budgets SET paid_amount = ?, status = ? WHERE id = ?").run(
+        newPaid,
+        nextStatus,
+        budgetId
+      );
+      return null;
+    });
+
+    if (revertError) {
+      return Response.json({ error: revertError }, { status: 404 });
+    }
+  } else if (body.payment_amount !== undefined && Number(body.payment_amount) > 0) {
+    // Si viene payment_amount, registramos el cobro en caja y actualizamos paid_amount
     const pay = Number(body.payment_amount);
     const method = String(body.payment_method ?? "Efectivo");
     const newPaid = existing.paid_amount + pay;
@@ -50,24 +105,26 @@ export async function PATCH(
           ? "En curso"
           : existing.status;
 
-    await db.prepare("UPDATE budgets SET paid_amount = ?, status = ? WHERE id = ?").run(
-      newPaid,
-      nextStatus,
-      budgetId
-    );
+    await db.transaction(async (tx) => {
+      await tx.prepare("UPDATE budgets SET paid_amount = ?, status = ? WHERE id = ?").run(
+        newPaid,
+        nextStatus,
+        budgetId
+      );
 
-    await db.prepare(`
-      INSERT INTO cash_movements (date, type, category, description, amount, payment_method, patient_id, budget_id, professional_id)
-      VALUES (?, 'ingreso', 'Cobro presupuesto', ?, ?, ?, ?, ?, ?)
-    `).run(
-      String(body.payment_date ?? todayISO()),
-      `${existing.title} - ${existing.patient_name}`,
-      pay,
-      method,
-      existing.patient_id,
-      budgetId,
-      existing.professional_id ?? null
-    );
+      await tx.prepare(`
+        INSERT INTO cash_movements (date, type, category, description, amount, payment_method, patient_id, budget_id, professional_id)
+        VALUES (?, 'ingreso', 'Cobro presupuesto', ?, ?, ?, ?, ?, ?)
+      `).run(
+        String(body.payment_date ?? todayISO()),
+        `${existing.title} - ${existing.patient_name}`,
+        pay,
+        method,
+        existing.patient_id,
+        budgetId,
+        existing.professional_id ?? null
+      );
+    });
   } else if (Array.isArray(body.items)) {
     const patientId = Number(body.patient_id ?? existing.patient_id);
     const title = String(body.title ?? existing.title).trim();
@@ -156,8 +213,13 @@ export async function PATCH(
     `)
     .get(budgetId);
   const items = await db.prepare("SELECT * FROM budget_items WHERE budget_id = ?").all(budgetId);
+  const payments = await db
+    .prepare(
+      "SELECT id, budget_id, date, amount, payment_method FROM cash_movements WHERE budget_id = ? AND type = 'ingreso' ORDER BY id DESC"
+    )
+    .all(budgetId);
 
-  return Response.json({ budget: { ...updated, items } });
+  return Response.json({ budget: { ...updated, items, payments } });
 }
 
 export async function DELETE(

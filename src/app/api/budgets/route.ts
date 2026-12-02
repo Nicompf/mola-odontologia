@@ -38,9 +38,32 @@ export async function GET() {
     byBudget.set(item.budget_id, list);
   }
 
+  const payments = await db
+    .prepare(`
+      SELECT id, budget_id, date, amount, payment_method
+      FROM cash_movements
+      WHERE budget_id IS NOT NULL AND type = 'ingreso'
+      ORDER BY id DESC
+    `)
+    .all<{
+      id: number;
+      budget_id: number;
+      date: string;
+      amount: number;
+      payment_method: string;
+    }>();
+
+  const paymentsByBudget = new Map<number, typeof payments>();
+  for (const p of payments) {
+    const list = paymentsByBudget.get(p.budget_id) ?? [];
+    list.push(p);
+    paymentsByBudget.set(p.budget_id, list);
+  }
+
   const enriched = budgets.map((b) => ({
     ...b,
     items: byBudget.get(Number(b.id)) ?? [],
+    payments: paymentsByBudget.get(Number(b.id)) ?? [],
   }));
 
   return Response.json({ budgets: enriched });

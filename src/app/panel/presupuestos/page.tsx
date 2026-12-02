@@ -8,6 +8,7 @@ import {
   Pencil,
   Plus,
   Printer,
+  RotateCcw,
   Trash2,
   X,
 } from "lucide-react";
@@ -22,9 +23,9 @@ import {
   todayISO,
 } from "@/lib/format";
 import { buildWhatsAppWebUrl, formatPhoneDisplay } from "@/lib/whatsapp";
+import { BudgetPaymentRecord } from "@/lib/budgets-shared";
 import {
   BudgetClinicInfo,
-  BudgetItemPdf,
   BudgetPdfData,
   computeBudgetPaymentDetails,
   DEFAULT_BUDGET_INTERRUPTION_TEXT,
@@ -33,8 +34,17 @@ import {
   groupItemsByPhase,
 } from "@/lib/budget-pdf";
 
-type BudgetItem = BudgetItemPdf;
-type Budget = BudgetPdfData;
+interface Budget extends BudgetPdfData {
+  payments?: BudgetPaymentRecord[];
+}
+
+interface DraftBudgetItem {
+  phase: string;
+  description: string;
+  tooth: string;
+  quantity: number | "";
+  unit_price: number | "";
+}
 
 interface Patient {
   id: number;
@@ -81,6 +91,8 @@ export default function PresupuestosPage() {
   const [payBudget, setPayBudget] = useState<Budget | null>(null);
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState<string>("Transferencia");
+  const [revertBudget, setRevertBudget] = useState<Budget | null>(null);
+  const [revertingKey, setRevertingKey] = useState<number | "all" | null>(null);
   const [printBudget, setPrintBudget] = useState<Budget | null>(null);
 
   // Nuevo presupuesto
@@ -96,8 +108,8 @@ export default function PresupuestosPage() {
   const [perProcedureNote, setPerProcedureNote] = useState(DEFAULT_PER_PROC_NOTE);
   const [estimatedDuration, setEstimatedDuration] = useState(DEFAULT_DURATION);
   const [notes, setNotes] = useState("");
-  const [items, setItems] = useState<BudgetItem[]>([
-    { phase: "Fase Periodontal", description: "", tooth: "", quantity: 1, unit_price: 0 },
+  const [items, setItems] = useState<DraftBudgetItem[]>([
+    { phase: "Fase Periodontal", description: "", tooth: "", quantity: 1, unit_price: "" },
   ]);
 
   const [reloadTick, setReloadTick] = useState(0);
@@ -174,7 +186,7 @@ export default function PresupuestosPage() {
     setEstimatedDuration(DEFAULT_DURATION);
     setNotes("");
     setItems([
-      { phase: "Fase Periodontal", description: "", tooth: "", quantity: 1, unit_price: 0 },
+      { phase: "Fase Periodontal", description: "", tooth: "", quantity: 1, unit_price: "" },
     ]);
   }
 
@@ -205,9 +217,9 @@ export default function PresupuestosPage() {
             description: it.description,
             tooth: it.tooth ?? "",
             quantity: it.quantity || 1,
-            unit_price: it.unit_price || 0,
+            unit_price: it.unit_price > 0 ? it.unit_price : "",
           }))
-        : [{ phase: "Fase Periodontal", description: "", tooth: "", quantity: 1, unit_price: 0 }]
+        : [{ phase: "Fase Periodontal", description: "", tooth: "", quantity: 1, unit_price: "" }]
     );
     setShowNewModal(true);
   }
@@ -234,7 +246,13 @@ export default function PresupuestosPage() {
       credit_installments: Number(creditInstallments || 0),
       per_procedure_note: perProcedureNote,
       estimated_duration: estimatedDuration,
-      items,
+      items: items.map((it) => ({
+        phase: it.phase,
+        description: it.description,
+        tooth: it.tooth,
+        quantity: Math.max(1, Number(it.quantity || 1)),
+        unit_price: Math.max(0, Number(it.unit_price || 0)),
+      })),
     };
 
     const res = await fetch(
@@ -277,6 +295,37 @@ export default function PresupuestosPage() {
       setPayBudget(null);
       setPayAmount("");
       await loadAll();
+    }
+  }
+
+  async function handleRevertPayment(
+    budgetId: number,
+    paymentId?: number,
+    revertAll = false
+  ) {
+    setRevertingKey(revertAll ? "all" : (paymentId ?? "all"));
+    try {
+      const res = await fetch(`/api/budgets/${budgetId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "revert_payment",
+          ...(paymentId ? { payment_id: paymentId } : {}),
+          ...(revertAll ? { revert_all: true } : {}),
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const updated: Budget | undefined = data.budget;
+        if (updated && (updated.paid_amount > 0 || (updated.payments?.length ?? 0) > 0)) {
+          setRevertBudget(updated);
+        } else {
+          setRevertBudget(null);
+        }
+        await loadAll();
+      }
+    } finally {
+      setRevertingKey(null);
     }
   }
 
@@ -435,6 +484,15 @@ export default function PresupuestosPage() {
                       >
                         <DollarSign className="h-3.5 w-3.5" />
                         Registrar Pago
+                      </button>
+                    )}
+                    {(b.paid_amount > 0 || (b.payments?.length ?? 0) > 0) && (
+                      <button
+                        onClick={() => setRevertBudget(b)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Revertir Pago
                       </button>
                     )}
                     <button
@@ -752,7 +810,7 @@ export default function PresupuestosPage() {
                           description: "",
                           tooth: "",
                           quantity: 1,
-                          unit_price: 0,
+                          unit_price: "",
                         },
                       ])
                     }
@@ -768,11 +826,19 @@ export default function PresupuestosPage() {
                   ))}
                 </datalist>
 
+                <div className="hidden sm:grid sm:grid-cols-12 gap-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400 px-0.5">
+                  <span className="col-span-3">Fase</span>
+                  <span className="col-span-5">Descripción</span>
+                  <span className="col-span-1">Cant.</span>
+                  <span className="col-span-2">Precio ($)</span>
+                  <span className="col-span-1" />
+                </div>
+
                 {items.map((it, idx) => (
                   <div key={idx} className="grid grid-cols-12 gap-2 items-center">
                     <input
                       list="mola-phase-options"
-                      value={it.phase ?? ""}
+                      value={it.phase}
                       onChange={(e) => {
                         const copy = [...items];
                         copy[idx].phase = e.target.value;
@@ -790,17 +856,7 @@ export default function PresupuestosPage() {
                         setItems(copy);
                       }}
                       placeholder="Descripción tratamiento"
-                      className="col-span-12 sm:col-span-4 rounded-xl border border-slate-300 px-2.5 py-2 text-xs"
-                    />
-                    <input
-                      value={it.tooth}
-                      onChange={(e) => {
-                        const copy = [...items];
-                        copy[idx].tooth = e.target.value;
-                        setItems(copy);
-                      }}
-                      placeholder="Pieza"
-                      className="col-span-4 sm:col-span-1 rounded-xl border border-slate-300 px-2 py-2 text-xs"
+                      className="col-span-12 sm:col-span-5 rounded-xl border border-slate-300 px-2.5 py-2 text-xs"
                     />
                     <input
                       type="number"
@@ -808,11 +864,12 @@ export default function PresupuestosPage() {
                       value={it.quantity}
                       onChange={(e) => {
                         const copy = [...items];
-                        copy[idx].quantity = Number(e.target.value || 1);
+                        copy[idx].quantity =
+                          e.target.value === "" ? "" : Math.max(1, Number(e.target.value));
                         setItems(copy);
                       }}
                       title="Cantidad"
-                      className="col-span-3 sm:col-span-1 rounded-xl border border-slate-300 px-2 py-2 text-xs"
+                      className="col-span-4 sm:col-span-1 rounded-xl border border-slate-300 px-2 py-2 text-xs text-center"
                     />
                     <input
                       type="number"
@@ -820,11 +877,12 @@ export default function PresupuestosPage() {
                       value={it.unit_price}
                       onChange={(e) => {
                         const copy = [...items];
-                        copy[idx].unit_price = Number(e.target.value || 0);
+                        copy[idx].unit_price =
+                          e.target.value === "" ? "" : Math.max(0, Number(e.target.value));
                         setItems(copy);
                       }}
                       placeholder="Precio"
-                      className="col-span-4 sm:col-span-2 rounded-xl border border-slate-300 px-2.5 py-2 text-xs"
+                      className="col-span-7 sm:col-span-2 rounded-xl border border-slate-300 px-2.5 py-2 text-xs"
                     />
                     <button
                       type="button"
@@ -1044,6 +1102,91 @@ export default function PresupuestosPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Revertir Pago */}
+      {revertBudget && (
+        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <h2 className="font-bold text-base text-slate-900 dark:text-slate-100">Revertir Pago Registrado</h2>
+              <button
+                onClick={() => setRevertBudget(null)}
+                className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="text-xs text-slate-600 dark:text-slate-300 space-y-1">
+              <p>
+                Presupuesto: <strong>{revertBudget.title}</strong> ({revertBudget.patient_name})
+              </p>
+              <p>
+                Pagado actual: <strong className="text-emerald-700 dark:text-emerald-300">{formatMoney(revertBudget.paid_amount)}</strong>
+              </p>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Al anular un cobro, se descontará del total pagado del presupuesto, volverá a figurar como saldo pendiente y se eliminará el ingreso correspondiente de Caja Diaria.
+            </p>
+
+            {(revertBudget.payments?.length ?? 0) > 0 ? (
+              <div className="space-y-2 max-h-60 overflow-y-auto">
+                {revertBudget.payments!.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 px-3 py-2.5 text-xs"
+                  >
+                    <div>
+                      <p className="font-semibold text-slate-900 dark:text-slate-100">
+                        {formatMoney(p.amount)}
+                      </p>
+                      <p className="text-slate-500 dark:text-slate-400">
+                        {formatDateAR(p.date)} · {p.payment_method}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={revertingKey !== null}
+                      onClick={() => handleRevertPayment(revertBudget.id, p.id)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      {revertingKey === p.id ? "Revirtiendo..." : "Anular"}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs text-amber-800 dark:text-amber-300">
+                No hay movimientos vinculados en Caja, pero podés restablecer el monto pagado a $ 0.
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setRevertBudget(null)}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
+              >
+                Cerrar
+              </button>
+              {(revertBudget.payments?.length ?? 0) !== 1 && (
+                <button
+                  type="button"
+                  disabled={revertingKey !== null}
+                  onClick={() => handleRevertPayment(revertBudget.id, undefined, true)}
+                  className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                >
+                  {revertingKey === "all"
+                    ? "Revirtiendo..."
+                    : (revertBudget.payments?.length ?? 0) > 1
+                      ? "Anular todos los cobros"
+                      : "Restablecer pagado a $ 0"}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}

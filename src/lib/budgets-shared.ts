@@ -1,3 +1,24 @@
+export interface BudgetPaymentRecord {
+  id: number;
+  budget_id: number;
+  date: string;
+  amount: number;
+  payment_method: string;
+}
+
+export function resolveBudgetStatusAfterPaymentRevert(
+  currentStatus: string,
+  newPaid: number,
+  totalAmount: number
+): string {
+  if (newPaid >= totalAmount && totalAmount > 0) return "Finalizado";
+  if (newPaid > 0) return "En curso";
+  if (currentStatus === "Finalizado" || currentStatus === "En curso") {
+    return "Enviado";
+  }
+  return currentStatus;
+}
+
 export interface BudgetItemInput {
   phase?: string;
   description: string;
