@@ -1,7 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { BarChart3, Building2, CheckCircle2, Plus, Receipt, Trash2, TrendingUp, Users } from "lucide-react";
+import {
+  ArrowLeft,
+  BarChart3,
+  Building2,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  Receipt,
+  Trash2,
+  TrendingUp,
+  Users,
+} from "lucide-react";
 import { formatDateAR, formatMoney, PAYMENT_METHODS } from "@/lib/format";
 import { FinancePayload, FixedExpenseRow, ProfessionalFeeRow } from "./types";
 
@@ -24,14 +36,20 @@ const EXPENSE_CATEGORIES = [
 export function MonthlyResultsTab({
   data,
   selectedMonth,
+  selectedYear,
   onMonthChange,
+  onYearChange,
   onRefresh,
 }: {
   data: FinancePayload;
   selectedMonth: string;
+  selectedYear: string;
   onMonthChange: (m: string) => void;
+  onYearChange: (y: string) => void;
   onRefresh: () => Promise<void>;
 }) {
+  const [viewMode, setViewMode] = useState<"monthly" | "annual">("monthly");
+  const [cameFromAnnual, setCameFromAnnual] = useState<string | null>(null);
   const [expCategory, setExpCategory] = useState(EXPENSE_CATEGORIES[0]);
   const [expDesc, setExpDesc] = useState("");
   const [expAmount, setExpAmount] = useState("");
@@ -201,70 +219,199 @@ export function MonthlyResultsTab({
   }
 
   const m = data.monthly;
-  const maxBar = Math.max(
+  const a = data.annual;
+  const isAnnual = viewMode === "annual";
+  const activeYear = selectedYear || a.year;
+  const summary = isAnnual ? a : m;
+  const periodLabel = isAnnual ? `del Año ${activeYear}` : "del Mes";
+  const periodCode = isAnnual ? `Año ${activeYear}` : m.month;
+
+  const maxDailyBar = Math.max(
     1,
     ...m.cashFlow.map((d) => Math.max(d.ingresos, d.egresos))
   );
+  const maxAnnualBar = Math.max(
+    1,
+    ...a.months.map((mo) => Math.max(mo.ingresos, mo.egresos))
+  );
+
+  function drillDownToMonth(monthIso: string) {
+    setCameFromAnnual(activeYear);
+    onMonthChange(monthIso);
+    setViewMode("monthly");
+  }
+
+  function returnToAnnual() {
+    if (cameFromAnnual) {
+      onYearChange(cameFromAnnual);
+    }
+    setCameFromAnnual(null);
+    setViewMode("annual");
+  }
+
+  function shiftYear(delta: number) {
+    const parsed = Number(activeYear) || Number(data.today.slice(0, 4));
+    onYearChange(String(parsed + delta));
+  }
 
   return (
     <div className="space-y-6">
-      {/* Header + Selector de Mes */}
+      {/* Header + Selector Vista Mensual / Anual */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="space-y-1">
+          {!isAnnual && cameFromAnnual && (
+            <button
+              type="button"
+              onClick={returnToAnnual}
+              className="inline-flex items-center gap-1 rounded-lg bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Volver a vista anual {cameFromAnnual}
+            </button>
+          )}
           <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            Resultado del Mes, Gastos, Honorarios y Flujo de Caja
+            {isAnnual
+              ? `Resumen Anual ${activeYear}, Gastos, Honorarios y Flujo Mensual`
+              : "Resultado del Mes, Gastos, Honorarios y Flujo de Caja"}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Rentabilidad mensual, liquidación de profesionales y evolución diaria de caja
+            {isAnnual
+              ? "Ingresos, egresos y rentabilidad mes a mes — seleccioná cualquier mes en el gráfico para ver su detalle"
+              : "Rentabilidad mensual, liquidación de profesionales y evolución diaria de caja"}
           </p>
         </div>
-        <input
-          type="month"
-          value={selectedMonth || m.month}
-          onChange={(e) => onMonthChange(e.target.value)}
-          className="rounded-xl border border-slate-300 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold"
-        />
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/80 p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode("monthly");
+                setCameFromAnnual(null);
+              }}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                !isAnnual
+                  ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm"
+                  : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+              }`}
+            >
+              Vista Mensual
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCameFromAnnual(null);
+                setViewMode("annual");
+              }}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                isAnnual
+                  ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm"
+                  : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+              }`}
+            >
+              Vista Anual
+            </button>
+          </div>
+
+          {isAnnual ? (
+            <div className="inline-flex items-center gap-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-1">
+              <button
+                type="button"
+                onClick={() => shiftYear(-1)}
+                title="Año anterior"
+                className="p-1 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <select
+                aria-label="Seleccionar año"
+                value={activeYear}
+                onChange={(e) => onYearChange(e.target.value)}
+                className="bg-transparent px-2 py-1 text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none"
+              >
+                {a.availableYears.map((yr) => (
+                  <option key={yr} value={yr} className="bg-white dark:bg-slate-900">
+                    {yr}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => shiftYear(1)}
+                title="Año siguiente"
+                className="p-1 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (
+            <input
+              type="month"
+              value={selectedMonth || m.month}
+              onChange={(e) => {
+                setCameFromAnnual(null);
+                onMonthChange(e.target.value);
+              }}
+              className="rounded-xl border border-slate-300 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold"
+            />
+          )}
+        </div>
       </div>
 
-      {/* Resultado del Mes (P&L) */}
+      {/* Resultado (P&L) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Ingresos del Mes</span>
-          <p className="text-2xl font-bold text-emerald-700 dark:text-emerald-300 mt-1">{formatMoney(m.ingresos)}</p>
+          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+            Ingresos {periodLabel}
+          </span>
+          <p className="text-2xl font-bold text-emerald-700 dark:text-emerald-300 mt-1">
+            {formatMoney(summary.ingresos)}
+          </p>
           <p className="text-[11px] text-slate-400 mt-1">Cobros y liquidaciones ingresadas</p>
         </div>
         <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
           <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Gastos Operativos</span>
           <p className="text-2xl font-bold text-rose-700 dark:text-rose-300 mt-1">
-            {formatMoney(m.gastosOperativos)}
+            {formatMoney(summary.gastosOperativos)}
           </p>
           <p className="text-[11px] text-slate-400 mt-1">
-            Incluye {formatMoney(m.gastosFijos)} de gastos fijos
+            Incluye {formatMoney(summary.gastosFijos)} de gastos fijos
           </p>
         </div>
         <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
           <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Honorarios Abonados</span>
-          <p className="text-2xl font-bold text-amber-700 dark:text-amber-300 mt-1">{formatMoney(m.honorarios)}</p>
+          <p className="text-2xl font-bold text-amber-700 dark:text-amber-300 mt-1">
+            {formatMoney(summary.honorarios)}
+          </p>
           <p className="text-[11px] text-slate-400 mt-1">Liquidados a profesionales</p>
         </div>
         <div className="rounded-2xl bg-blue-600 text-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-blue-100">Resultado Neto del Mes</span>
+            <span className="text-xs font-semibold text-blue-100">
+              Resultado Neto {periodLabel}
+            </span>
             <TrendingUp className="h-4 w-4 text-blue-100" />
           </div>
-          <p className="text-2xl font-bold mt-1">{formatMoney(m.resultado)}</p>
-          <p className="text-[11px] text-blue-100 mt-1">Margen neto: {m.margenPercent}%</p>
+          <p className="text-2xl font-bold mt-1">{formatMoney(summary.resultado)}</p>
+          <p className="text-[11px] text-blue-100 mt-1">Margen neto: {summary.margenPercent}%</p>
         </div>
       </div>
 
-      {/* Flujo de Caja del Mes */}
+      {/* Flujo de Caja (Diario en Vista Mensual / 12 Meses Interactivo en Vista Anual) */}
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-5">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <BarChart3 className="h-4 w-4 text-blue-600" />
-            <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Flujo de Caja ({m.month})</h3>
+            <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
+              {isAnnual ? `Flujo Mensual (${activeYear})` : `Flujo de Caja (${m.month})`}
+            </h3>
           </div>
           <div className="flex items-center gap-3 text-[11px] font-semibold">
+            {isAnnual && (
+              <span className="text-slate-400 font-normal hidden sm:inline">
+                Hacé clic en un mes para abrir su detalle
+              </span>
+            )}
             <span className="inline-flex items-center gap-1 text-blue-700 dark:text-blue-300">
               <span className="h-2.5 w-2.5 rounded-sm bg-blue-600 inline-block" /> Ingresos
             </span>
@@ -274,17 +421,122 @@ export function MonthlyResultsTab({
           </div>
         </div>
 
-        {m.cashFlow.length === 0 ? (
+        {isAnnual ? (
+          <>
+            {/* Gráfico interactivo de los 12 meses del año */}
+            <div className="grid grid-cols-6 sm:grid-cols-12 gap-1.5 sm:gap-2 items-end pt-4 pb-3 px-1 border-b border-slate-100 dark:border-slate-800">
+              {a.months.map((mo) => {
+                const inH = mo.ingresos > 0 ? Math.max(8, Math.round((mo.ingresos / maxAnnualBar) * 124)) : 3;
+                const outH = mo.egresos > 0 ? Math.max(8, Math.round((mo.egresos / maxAnnualBar) * 124)) : 3;
+                const hasActivity = mo.ingresos > 0 || mo.egresos > 0;
+                return (
+                  <button
+                    key={mo.month}
+                    type="button"
+                    onClick={() => drillDownToMonth(mo.month)}
+                    title={`${mo.fullLabel} ${activeYear}\nIngresos: ${formatMoney(mo.ingresos)}\nEgresos: ${formatMoney(mo.egresos)}\nNeto: ${formatMoney(mo.neto)}\nClic para ver detalle`}
+                    className="group flex flex-col items-center gap-1.5 rounded-xl py-2 px-1 hover:bg-blue-50/80 dark:hover:bg-slate-800/80 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-end justify-center gap-1 h-[126px] w-full">
+                      <div
+                        style={{ height: `${inH}px` }}
+                        className={`w-3 sm:w-3.5 rounded-t transition-opacity ${
+                          mo.ingresos > 0
+                            ? "bg-blue-600 group-hover:bg-blue-500"
+                            : "bg-slate-200 dark:bg-slate-800"
+                        }`}
+                      />
+                      <div
+                        style={{ height: `${outH}px` }}
+                        className={`w-3 sm:w-3.5 rounded-t transition-opacity ${
+                          mo.egresos > 0
+                            ? "bg-rose-500 group-hover:bg-rose-400"
+                            : "bg-slate-200 dark:bg-slate-800"
+                        }`}
+                      />
+                    </div>
+                    <span
+                      className={`text-[11px] font-semibold ${
+                        hasActivity
+                          ? "text-slate-700 dark:text-slate-200 group-hover:text-blue-700 dark:group-hover:text-blue-300"
+                          : "text-slate-400 dark:text-slate-500"
+                      }`}
+                    >
+                      {mo.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Tabla resumen de los 12 meses (clickeable para ver detalle del mes) */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 uppercase">
+                  <tr>
+                    <th className="px-3 py-2 font-semibold">Mes</th>
+                    <th className="px-3 py-2 font-semibold text-right">Ingresos</th>
+                    <th className="px-3 py-2 font-semibold text-right">Gastos Op.</th>
+                    <th className="px-3 py-2 font-semibold text-right">Honorarios</th>
+                    <th className="px-3 py-2 font-semibold text-right">Egresos Tot.</th>
+                    <th className="px-3 py-2 font-semibold text-right">Neto Mes</th>
+                    <th className="px-3 py-2 font-semibold text-right">Acumulado</th>
+                    <th className="px-3 py-2 text-right" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {a.months.map((mo) => {
+                    const hasActivity = mo.ingresos > 0 || mo.egresos > 0;
+                    return (
+                      <tr
+                        key={mo.month}
+                        onClick={() => drillDownToMonth(mo.month)}
+                        className={`cursor-pointer transition-colors hover:bg-blue-50/60 dark:hover:bg-slate-800/60 ${
+                          hasActivity ? "" : "opacity-60"
+                        }`}
+                      >
+                        <td className="px-3 py-2 font-semibold text-slate-800 dark:text-slate-200">
+                          {mo.fullLabel} {activeYear}
+                        </td>
+                        <td className="px-3 py-2 text-right text-emerald-700 dark:text-emerald-300 font-semibold">
+                          +{formatMoney(mo.ingresos)}
+                        </td>
+                        <td className="px-3 py-2 text-right text-slate-600 dark:text-slate-300">
+                          {formatMoney(mo.gastosOperativos)}
+                        </td>
+                        <td className="px-3 py-2 text-right text-amber-700 dark:text-amber-300">
+                          {formatMoney(mo.honorarios)}
+                        </td>
+                        <td className="px-3 py-2 text-right text-rose-700 dark:text-rose-300 font-semibold">
+                          -{formatMoney(mo.egresos)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-semibold text-slate-900 dark:text-slate-100">
+                          {formatMoney(mo.neto)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-bold text-blue-700 dark:text-blue-300">
+                          {formatMoney(mo.acumulado)}
+                        </td>
+                        <td className="px-3 py-2 text-right text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                          Ver detalle →
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : m.cashFlow.length === 0 ? (
           <p className="text-xs text-slate-400 py-6 text-center">
             No hay movimientos registrados en este mes.
           </p>
         ) : (
           <>
-            {/* Gráfico simple de barras */}
+            {/* Gráfico diario del mes */}
             <div className="flex items-end gap-3 h-40 pt-4 pb-2 px-2 border-b border-slate-100 dark:border-slate-800 overflow-x-auto">
               {m.cashFlow.map((day) => {
-                const inH = Math.max(4, Math.round((day.ingresos / maxBar) * 110));
-                const outH = Math.max(4, Math.round((day.egresos / maxBar) * 110));
+                const inH = Math.max(4, Math.round((day.ingresos / maxDailyBar) * 110));
+                const outH = Math.max(4, Math.round((day.egresos / maxDailyBar) * 110));
                 return (
                   <div key={day.date} className="flex flex-col items-center gap-1.5 min-w-[54px]">
                     <div className="flex items-end gap-1 h-[112px]">
@@ -350,7 +602,9 @@ export function MonthlyResultsTab({
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-4">
         <div className="flex items-center gap-2">
           <Users className="h-4 w-4 text-blue-600" />
-          <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Honorarios por Profesional</h3>
+          <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
+            Honorarios por Profesional ({periodCode})
+          </h3>
         </div>
 
         <div className="overflow-x-auto">
@@ -367,7 +621,7 @@ export function MonthlyResultsTab({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {m.professionalFees.map((pf) => (
+              {summary.professionalFees.map((pf) => (
                 <tr key={pf.id}>
                   <td className="px-4 py-3">
                     <p className="font-bold text-slate-900 dark:text-slate-100">{pf.name}</p>
@@ -460,8 +714,30 @@ export function MonthlyResultsTab({
         )}
       </div>
 
-      {/* Gastos Fijos del Lugar */}
-      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-4">
+      {/* Gastos Fijos del Lugar (solo Vista Mensual; en Vista Anual mostramos total e invitación a abrir un mes) */}
+      {isAnnual ? (
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-5 py-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Building2 className="h-4 w-4 text-blue-600" />
+            <div>
+              <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Gastos Fijos del Consultorio ({activeYear})
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Abonado en todo {activeYear}: <strong>{formatMoney(a.gastosFijos)}</strong> · Para pagar o revisar vencimientos mes a mes, elegí un mes en el gráfico superior.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => drillDownToMonth(selectedMonth || data.today.slice(0, 7))}
+            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+          >
+            Ir a vista mensual
+          </button>
+        </div>
+      ) : (
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Building2 className="h-4 w-4 text-blue-600" />
@@ -638,9 +914,10 @@ export function MonthlyResultsTab({
             {fixedError}
           </p>
         )}
-      </div>
+        </div>
+      )}
 
-      {/* Gastos del Mes */}
+      {/* Gastos del Período */}
       <div className="grid lg:grid-cols-12 gap-6 items-start">
         <form
           onSubmit={addExpense}
@@ -727,18 +1004,24 @@ export function MonthlyResultsTab({
 
         <div className="lg:col-span-8 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
           <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
-            Gastos y Egresos por Categoría ({m.month})
+            Gastos y Egresos por Categoría ({periodCode})
           </h3>
-          <div className="flex flex-wrap gap-2">
-            {m.expensesByCategory.map((cat) => (
-              <span
-                key={cat.category}
-                className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-100 px-3 py-1.5 text-xs font-semibold text-rose-800 dark:text-rose-200"
-              >
-                {cat.category}: {formatMoney(cat.total)}
-              </span>
-            ))}
-          </div>
+          {summary.expensesByCategory.length === 0 ? (
+            <p className="text-xs text-slate-400">
+              Sin egresos registrados en {isAnnual ? `el año ${activeYear}` : "este mes"}.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {summary.expensesByCategory.map((cat) => (
+                <span
+                  key={cat.category}
+                  className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-100 px-3 py-1.5 text-xs font-semibold text-rose-800 dark:text-rose-200"
+                >
+                  {cat.category}: {formatMoney(cat.total)}
+                </span>
+              ))}
+            </div>
+          )}
 
           <div className="overflow-x-auto border-t border-slate-100 dark:border-slate-800 pt-3">
             <table className="w-full text-left text-xs">
@@ -752,7 +1035,7 @@ export function MonthlyResultsTab({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {m.expenses.map((ex) => (
+                {summary.expenses.map((ex) => (
                   <tr key={ex.id}>
                     <td className="py-2.5 text-slate-500 dark:text-slate-400">{formatDateAR(ex.date)}</td>
                     <td className="py-2.5">

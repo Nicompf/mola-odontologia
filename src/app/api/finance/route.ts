@@ -1,7 +1,144 @@
 import { connection, NextRequest } from "next/server";
 import { requireApiAuth } from "@/lib/auth-server";
-import { getDb } from "@/lib/db";
+import { AsyncDb, getDb } from "@/lib/db";
 import { todayISO } from "@/lib/format";
+
+const MONTH_LABELS = [
+  { num: "01", short: "Ene", full: "Enero" },
+  { num: "02", short: "Feb", full: "Febrero" },
+  { num: "03", short: "Mar", full: "Marzo" },
+  { num: "04", short: "Abr", full: "Abril" },
+  { num: "05", short: "May", full: "Mayo" },
+  { num: "06", short: "Jun", full: "Junio" },
+  { num: "07", short: "Jul", full: "Julio" },
+  { num: "08", short: "Ago", full: "Agosto" },
+  { num: "09", short: "Sep", full: "Septiembre" },
+  { num: "10", short: "Oct", full: "Octubre" },
+  { num: "11", short: "Nov", full: "Noviembre" },
+  { num: "12", short: "Dic", full: "Diciembre" },
+];
+
+interface ProfessionalRow {
+  id: number;
+  name: string;
+  specialty: string;
+  fee_percent: number;
+}
+
+/** Calcula ingresos, egresos, honorarios, gastos fijos y detalle de egresos para un prefijo de fecha (`YYYY-MM%` o `YYYY%`). */
+async function computePeriodSummary(
+  db: AsyncDb,
+  periodLike: string,
+  professionals: ProfessionalRow[]
+) {
+  const totals = (await db
+    .prepare(`
+      SELECT
+        COALESCE(SUM(CASE WHEN type = 'ingreso' THEN amount ELSE 0 END), 0) as ingresos,
+        COALESCE(SUM(CASE WHEN type = 'egreso' THEN amount ELSE 0 END), 0) as egresos,
+        COALESCE(SUM(CASE WHEN type = 'egreso' AND category = 'Honorarios profesionales' THEN amount ELSE 0 END), 0) as honorarios,
+        COALESCE(SUM(CASE WHEN type = 'egreso' AND category != 'Honorarios profesionales' THEN amount ELSE 0 END), 0) as gastos_operativos
+      FROM cash_movements
+      WHERE date LIKE ?
+    `)
+    .get<{
+      ingresos: number;
+      egresos: number;
+      honorarios: number;
+      gastos_operativos: number;
+    }>(periodLike)) ?? { ingresos: 0, egresos: 0, honorarios: 0, gastos_operativos: 0 };
+
+  const expensesByCategory = await db
+    .prepare(`
+      SELECT category, COALESCE(SUM(amount), 0) as total
+      FROM cash_movements
+      WHERE date LIKE ? AND type = 'egreso'
+      GROUP BY category
+      ORDER BY total DESC
+    `)
+    .all(periodLike);
+
+  const expenses = await db
+    .prepare(`
+      SELECT c.*, pr.name as professional_name
+      FROM cash_movements c
+      LEFT JOIN professionals pr ON pr.id = c.professional_id
+      WHERE c.date LIKE ? AND c.type = 'egreso'
+      ORDER BY c.date DESC, c.id DESC
+    `)
+    .all(periodLike);
+
+  const fixedTotals = (await db
+    .prepare(`
+      SELECT COALESCE(SUM(amount), 0) as total
+      FROM cash_movements
+      WHERE date LIKE ?
+        AND type = 'egreso'
+        AND (
+          fixed_expense_id IS NOT NULL
+          OR category IN (
+            'Alquiler del lugar',
+            'Luz',
+            'Agua',
+            'Gas',
+            'Internet y telefonía',
+            'Expensas / Municipal',
+            'Impuestos y tasas',
+            'Alquiler y servicios'
+          )
+        )
+    `)
+    .get<{ total: number }>(periodLike)) ?? { total: 0 };
+
+  const professionalFees = await Promise.all(
+    professionals.map(async (prof) => {
+      const prod = (await db
+        .prepare(`
+          SELECT COALESCE(SUM(amount), 0) as total
+          FROM cash_movements
+          WHERE date LIKE ? AND type = 'ingreso' AND professional_id = ?
+        `)
+        .get<{ total: number }>(periodLike, prof.id)) ?? { total: 0 };
+      const paid = (await db
+        .prepare(`
+          SELECT COALESCE(SUM(amount), 0) as total
+          FROM cash_movements
+          WHERE date LIKE ? AND type = 'egreso' AND category = 'Honorarios profesionales' AND professional_id = ?
+        `)
+        .get<{ total: number }>(periodLike, prof.id)) ?? { total: 0 };
+
+      const pct = Number(prof.fee_percent ?? 45);
+      const calculated = Math.round((prod.total * pct) / 100);
+      return {
+        id: prof.id,
+        name: prof.name,
+        specialty: prof.specialty,
+        fee_percent: pct,
+        produccion_mes: prod.total,
+        honorario_calculado: calculated,
+        honorario_pagado: paid.total,
+        pendiente_liquidar: Math.max(0, calculated - paid.total),
+      };
+    })
+  );
+
+  const resultado = totals.ingresos - totals.egresos;
+  const margenPercent =
+    totals.ingresos > 0 ? Math.round((resultado / totals.ingresos) * 100) : 0;
+
+  return {
+    ingresos: totals.ingresos,
+    egresos: totals.egresos,
+    honorarios: totals.honorarios,
+    gastosOperativos: totals.gastos_operativos,
+    gastosFijos: fixedTotals.total,
+    resultado,
+    margenPercent,
+    expensesByCategory,
+    professionalFees,
+    expenses,
+  };
+}
 
 export async function GET(req: NextRequest) {
   await connection();
@@ -12,6 +149,7 @@ export async function GET(req: NextRequest) {
   const today = todayISO();
   const date = req.nextUrl.searchParams.get("date")?.trim() || today;
   const month = req.nextUrl.searchParams.get("month")?.trim() || today.slice(0, 7);
+  const year = req.nextUrl.searchParams.get("year")?.trim() || month.slice(0, 4);
   const patientIdParam = req.nextUrl.searchParams.get("patient_id")?.trim();
 
   // 1. Caja Diaria
@@ -50,24 +188,13 @@ export async function GET(req: NextRequest) {
     `)
     .all(date);
 
-  // 2. Resultado del Mes & Flujo de Caja
+  // 2. Resultado del Mes, Flujo de Caja & Resumen Anual
+  const professionals = await db
+    .prepare("SELECT id, name, specialty, fee_percent FROM professionals WHERE active = 1 ORDER BY id ASC")
+    .all<ProfessionalRow>();
+
   const monthLike = `${month}%`;
-  const monthTotals = (await db
-    .prepare(`
-      SELECT
-        COALESCE(SUM(CASE WHEN type = 'ingreso' THEN amount ELSE 0 END), 0) as ingresos,
-        COALESCE(SUM(CASE WHEN type = 'egreso' THEN amount ELSE 0 END), 0) as egresos,
-        COALESCE(SUM(CASE WHEN type = 'egreso' AND category = 'Honorarios profesionales' THEN amount ELSE 0 END), 0) as honorarios,
-        COALESCE(SUM(CASE WHEN type = 'egreso' AND category != 'Honorarios profesionales' THEN amount ELSE 0 END), 0) as gastos_operativos
-      FROM cash_movements
-      WHERE date LIKE ?
-    `)
-    .get<{
-      ingresos: number;
-      egresos: number;
-      honorarios: number;
-      gastos_operativos: number;
-    }>(monthLike)) ?? { ingresos: 0, egresos: 0, honorarios: 0, gastos_operativos: 0 };
+  const monthSummary = await computePeriodSummary(db, monthLike, professionals);
 
   const monthByMethod = await db
     .prepare(`
@@ -79,16 +206,6 @@ export async function GET(req: NextRequest) {
       WHERE date LIKE ?
       GROUP BY payment_method
       ORDER BY ingresos DESC
-    `)
-    .all(monthLike);
-
-  const expensesByCategory = await db
-    .prepare(`
-      SELECT category, COALESCE(SUM(amount), 0) as total
-      FROM cash_movements
-      WHERE date LIKE ? AND type = 'egreso'
-      GROUP BY category
-      ORDER BY total DESC
     `)
     .all(monthLike);
 
@@ -117,42 +234,61 @@ export async function GET(req: NextRequest) {
     };
   });
 
-  // Honorarios por profesional en el mes
-  const professionals = await db
-    .prepare("SELECT id, name, specialty, fee_percent FROM professionals WHERE active = 1 ORDER BY id ASC")
-    .all<{ id: number; name: string; specialty: string; fee_percent: number }>();
+  // Resumen Anual (por año calendario YYYY)
+  const yearLike = `${year}%`;
+  const annualSummary = await computePeriodSummary(db, yearLike, professionals);
 
-  const professionalFees = await Promise.all(
-    professionals.map(async (prof) => {
-      const prod = (await db
-        .prepare(`
-          SELECT COALESCE(SUM(amount), 0) as total
-          FROM cash_movements
-          WHERE date LIKE ? AND type = 'ingreso' AND professional_id = ?
-        `)
-        .get<{ total: number }>(monthLike, prof.id)) ?? { total: 0 };
-      const paid = (await db
-        .prepare(`
-          SELECT COALESCE(SUM(amount), 0) as total
-          FROM cash_movements
-          WHERE date LIKE ? AND type = 'egreso' AND category = 'Honorarios profesionales' AND professional_id = ?
-        `)
-        .get<{ total: number }>(monthLike, prof.id)) ?? { total: 0 };
+  const monthlyFlowRaw = await db
+    .prepare(`
+      SELECT
+        substr(date, 1, 7) as month,
+        COALESCE(SUM(CASE WHEN type = 'ingreso' THEN amount ELSE 0 END), 0) as ingresos,
+        COALESCE(SUM(CASE WHEN type = 'egreso' THEN amount ELSE 0 END), 0) as egresos,
+        COALESCE(SUM(CASE WHEN type = 'egreso' AND category = 'Honorarios profesionales' THEN amount ELSE 0 END), 0) as honorarios,
+        COALESCE(SUM(CASE WHEN type = 'egreso' AND category != 'Honorarios profesionales' THEN amount ELSE 0 END), 0) as gastos_operativos
+      FROM cash_movements
+      WHERE date LIKE ?
+      GROUP BY substr(date, 1, 7)
+      ORDER BY month ASC
+    `)
+    .all<{
+      month: string;
+      ingresos: number;
+      egresos: number;
+      honorarios: number;
+      gastos_operativos: number;
+    }>(yearLike);
 
-      const pct = Number(prof.fee_percent ?? 45);
-      const calculated = Math.round((prod.total * pct) / 100);
-      return {
-        id: prof.id,
-        name: prof.name,
-        specialty: prof.specialty,
-        fee_percent: pct,
-        produccion_mes: prod.total,
-        honorario_calculado: calculated,
-        honorario_pagado: paid.total,
-        pendiente_liquidar: Math.max(0, calculated - paid.total),
-      };
-    })
-  );
+  const flowByMonth = new Map(monthlyFlowRaw.map((r) => [r.month, r]));
+  let annualRunning = 0;
+  const annualMonths = MONTH_LABELS.map((ml) => {
+    const ym = `${year}-${ml.num}`;
+    const row = flowByMonth.get(ym);
+    const ingresos = row?.ingresos ?? 0;
+    const egresos = row?.egresos ?? 0;
+    const honorarios = row?.honorarios ?? 0;
+    const gastosOperativos = row?.gastos_operativos ?? 0;
+    const neto = ingresos - egresos;
+    annualRunning += neto;
+    return {
+      month: ym,
+      label: ml.short,
+      fullLabel: ml.full,
+      ingresos,
+      egresos,
+      gastosOperativos,
+      honorarios,
+      neto,
+      acumulado: annualRunning,
+    };
+  });
+
+  const yearRows = await db
+    .prepare("SELECT DISTINCT substr(date, 1, 4) as y FROM cash_movements WHERE length(date) >= 4 ORDER BY y DESC")
+    .all<{ y: string }>();
+  const availableYears = Array.from(
+    new Set([today.slice(0, 4), year, ...yearRows.map((r) => r.y).filter(Boolean)])
+  ).sort((a, b) => b.localeCompare(a));
 
   // 3. Seguimiento de Saldos Pendientes (Presupuestos + Cargos en Cta Cte)
   const openBudgets = await db
@@ -300,17 +436,6 @@ export async function GET(req: NextRequest) {
     };
   }
 
-  // Todos los movimientos del mes para historial de gastos
-  const monthExpenses = await db
-    .prepare(`
-      SELECT c.*, pr.name as professional_name
-      FROM cash_movements c
-      LEFT JOIN professionals pr ON pr.id = c.professional_id
-      WHERE c.date LIKE ? AND c.type = 'egreso'
-      ORDER BY c.date DESC, c.id DESC
-    `)
-    .all(monthLike);
-
   // Gastos fijos configurados y su estado de pago en el mes
   const fixedExpenses = await db
     .prepare(`
@@ -333,28 +458,6 @@ export async function GET(req: NextRequest) {
     `)
     .all(monthLike);
 
-  const fixedTotals = (await db
-    .prepare(`
-      SELECT COALESCE(SUM(amount), 0) as total
-      FROM cash_movements
-      WHERE date LIKE ?
-        AND type = 'egreso'
-        AND (
-          fixed_expense_id IS NOT NULL
-          OR category IN (
-            'Alquiler del lugar',
-            'Luz',
-            'Agua',
-            'Gas',
-            'Internet y telefonía',
-            'Expensas / Municipal',
-            'Impuestos y tasas',
-            'Alquiler y servicios'
-          )
-        )
-    `)
-    .get<{ total: number }>(monthLike)) ?? { total: 0 };
-
   return Response.json({
     today,
     daily: {
@@ -369,22 +472,16 @@ export async function GET(req: NextRequest) {
     },
     monthly: {
       month,
-      ingresos: monthTotals.ingresos,
-      egresos: monthTotals.egresos,
-      honorarios: monthTotals.honorarios,
-      gastosOperativos: monthTotals.gastos_operativos,
-      gastosFijos: fixedTotals.total,
-      resultado: monthTotals.ingresos - monthTotals.egresos,
-      margenPercent:
-        monthTotals.ingresos > 0
-          ? Math.round(((monthTotals.ingresos - monthTotals.egresos) / monthTotals.ingresos) * 100)
-          : 0,
+      ...monthSummary,
       byMethod: monthByMethod,
-      expensesByCategory,
       cashFlow,
-      professionalFees,
       fixedExpenses,
-      expenses: monthExpenses,
+    },
+    annual: {
+      year,
+      availableYears,
+      ...annualSummary,
+      months: annualMonths,
     },
     receivables,
     patients,

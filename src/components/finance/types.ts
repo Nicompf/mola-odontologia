@@ -49,6 +49,31 @@ export interface CashFlowDay {
   acumulado: number;
 }
 
+export interface AnnualMonthRow {
+  month: string;
+  label: string;
+  fullLabel: string;
+  ingresos: number;
+  egresos: number;
+  gastosOperativos: number;
+  honorarios: number;
+  neto: number;
+  acumulado: number;
+}
+
+export interface FinancePeriodSummary {
+  ingresos: number;
+  egresos: number;
+  honorarios: number;
+  gastosOperativos: number;
+  gastosFijos: number;
+  resultado: number;
+  margenPercent: number;
+  expensesByCategory: { category: string; total: number }[];
+  professionalFees: ProfessionalFeeRow[];
+  expenses: CashMovement[];
+}
+
 export interface ReceivableItem {
   kind: "budget" | "charge";
   id: number;
@@ -102,21 +127,16 @@ export interface FinancePayload {
       byMethod: MethodBreakdown[];
     };
   };
-  monthly: {
+  monthly: FinancePeriodSummary & {
     month: string;
-    ingresos: number;
-    egresos: number;
-    honorarios: number;
-    gastosOperativos: number;
-    gastosFijos: number;
-    resultado: number;
-    margenPercent: number;
     byMethod: MethodBreakdown[];
-    expensesByCategory: { category: string; total: number }[];
     cashFlow: CashFlowDay[];
-    professionalFees: ProfessionalFeeRow[];
     fixedExpenses: FixedExpenseRow[];
-    expenses: CashMovement[];
+  };
+  annual: FinancePeriodSummary & {
+    year: string;
+    availableYears: string[];
+    months: AnnualMonthRow[];
   };
   receivables: ReceivableItem[];
   patients: PatientOption[];

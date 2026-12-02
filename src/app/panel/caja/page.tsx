@@ -13,6 +13,7 @@ export default function CajaFinanzasPage() {
   const [tab, setTab] = useState<"caja" | "resultados" | "saldos" | "obras">("caja");
   const [selectedDate, setSelectedDate] = useState("");
   const [selectedMonth, setSelectedMonth] = useState("");
+  const [selectedYear, setSelectedYear] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
 
   const [finance, setFinance] = useState<FinancePayload | null>(null);
@@ -31,6 +32,7 @@ export default function CajaFinanzasPage() {
       const params = new URLSearchParams();
       if (selectedDate) params.set("date", selectedDate);
       if (selectedMonth) params.set("month", selectedMonth);
+      if (selectedYear) params.set("year", selectedYear);
 
       const [fRes, iRes, bRes] = await Promise.all([
         fetch(`/api/finance?${params.toString()}`),
@@ -53,12 +55,13 @@ export default function CajaFinanzasPage() {
 
       setSelectedDate((prev) => prev || fData.today);
       setSelectedMonth((prev) => prev || fData.today.slice(0, 7));
+      setSelectedYear((prev) => prev || fData.today.slice(0, 4));
     }
     void fetchAll();
     return () => {
       cancelled = true;
     };
-  }, [selectedDate, selectedMonth, reloadTick]);
+  }, [selectedDate, selectedMonth, selectedYear, reloadTick]);
 
   const observedCount = claims.filter((c) => c.status === "Observada").length;
   const receivablesCount = finance?.receivables.length ?? 0;
@@ -148,7 +151,14 @@ export default function CajaFinanzasPage() {
             <MonthlyResultsTab
               data={finance}
               selectedMonth={selectedMonth}
-              onMonthChange={setSelectedMonth}
+              selectedYear={selectedYear}
+              onMonthChange={(m) => {
+                setSelectedMonth(m);
+                if (m && m.length >= 4) {
+                  setSelectedYear(m.slice(0, 4));
+                }
+              }}
+              onYearChange={setSelectedYear}
               onRefresh={loadAll}
             />
           )}
