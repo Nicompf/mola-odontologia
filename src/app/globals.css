@@ -1,26 +1,46 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-blue-50: #eef1fa;
+  --color-blue-100: #dce2f4;
+  --color-blue-200: #bcc7ea;
+  --color-blue-300: #99abe2;
+  --color-blue-400: #7c92dc;
+  --color-blue-500: #4b62b8;
+  --color-blue-600: #2f4287;
+  --color-blue-700: #25356d;
+  --color-blue-800: #1d2956;
+  --color-blue-900: #172044;
+  --color-blue-950: #10162f;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: "Gotham", var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+html.dark {
+  color-scheme: dark;
+}
+
+@layer base {
+  html.dark input,
+  html.dark select,
+  html.dark textarea {
+    background-color: #1e293b;
+    border-color: #334155;
+    color: #f1f5f9;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
 }

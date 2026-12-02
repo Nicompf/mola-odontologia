@@ -1,0 +1,353 @@
+"use client";
+
+import { useState } from "react";
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  CreditCard,
+  Plus,
+  Trash2,
+  Wallet,
+} from "lucide-react";
+import { StatusBadge } from "@/components/StatusBadge";
+import { formatDateAR, formatMoney, PAYMENT_METHODS } from "@/lib/format";
+import { FinancePayload, ProfessionalFeeRow } from "./types";
+
+export function DailyCashLedgerTab({
+  data,
+  selectedDate,
+  onDateChange,
+  professionals,
+  onRefresh,
+}: {
+  data: FinancePayload;
+  selectedDate: string;
+  onDateChange: (d: string) => void;
+  professionals: ProfessionalFeeRow[];
+  onRefresh: () => Promise<void>;
+}) {
+  // Form Caja Diaria
+  const [type, setType] = useState<"ingreso" | "egreso">("ingreso");
+  const [category, setCategory] = useState("Consulta / Coseguro");
+  const [description, setDescription] = useState("");
+  const [amount, setAmount] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<string>("Efectivo");
+  const [movPatientId, setMovPatientId] = useState("");
+  const [movProfId, setMovProfId] = useState("");
+
+  async function addCashMovement(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch("/api/cash", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        date: selectedDate || data.today,
+        type,
+        category,
+        description,
+        amount: Number(amount),
+        payment_method: paymentMethod,
+        patient_id: movPatientId ? Number(movPatientId) : null,
+        professional_id: movProfId ? Number(movProfId) : null,
+      }),
+    });
+    if (res.ok) {
+      setDescription("");
+      setAmount("");
+      await onRefresh();
+    }
+  }
+
+  async function deleteMovement(id: number) {
+    await fetch(`/api/cash/${id}`, { method: "DELETE" });
+    await onRefresh();
+  }
+
+  return (
+    <div className="space-y-8">
+      {/* CAJA DIARIA Y MEDIOS DE COBRO */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              Caja Diaria y Medios de Cobro
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Controlá los ingresos, egresos y el arqueo por cada medio de pago del día
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="date"
+              value={selectedDate || data.today}
+              onChange={(e) => onDateChange(e.target.value)}
+              className="rounded-xl border border-slate-300 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold"
+            />
+            {selectedDate !== data.today && (
+              <button
+                type="button"
+                onClick={() => onDateChange(data.today)}
+                className="rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 px-3 py-1.5 text-xs font-semibold hover:bg-blue-100"
+              >
+                Ir a Hoy
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* KPIs del día */}
+        <div className="grid sm:grid-cols-3 gap-4">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <ArrowDownLeft className="h-4 w-4 text-emerald-600" /> Ingresos del Día
+            </p>
+            <p className="text-2xl font-bold text-emerald-700 dark:text-emerald-300 mt-1">
+              {formatMoney(data.daily.summary.ingresos)}
+            </p>
+          </div>
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <ArrowUpRight className="h-4 w-4 text-rose-600" /> Egresos del Día
+            </p>
+            <p className="text-2xl font-bold text-rose-700 dark:text-rose-300 mt-1">
+              {formatMoney(data.daily.summary.egresos)}
+            </p>
+          </div>
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <Wallet className="h-4 w-4 text-blue-600" /> Saldo Neto del Día
+            </p>
+            <p className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1">
+              {formatMoney(data.daily.summary.neto)}
+            </p>
+          </div>
+        </div>
+
+        {/* Arqueo por Medio de Cobro */}
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+          <p className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-3 flex items-center gap-1.5">
+            <CreditCard className="h-4 w-4 text-blue-600" />
+            Desglose por Medio de Cobro ({formatDateAR(data.daily.date)})
+          </p>
+          {data.daily.summary.byMethod.length === 0 ? (
+            <p className="text-xs text-slate-400">Sin movimientos registrados en esta fecha.</p>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              {data.daily.summary.byMethod.map((m) => (
+                <div
+                  key={m.payment_method}
+                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 p-3 text-xs"
+                >
+                  <p className="font-semibold text-slate-700 dark:text-slate-300">{m.payment_method}</p>
+                  <p className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-0.5">{formatMoney(m.net)}</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    +{formatMoney(m.ingresos)} / -{formatMoney(m.egresos)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="grid lg:grid-cols-12 gap-6 items-start">
+          {/* Form movimiento */}
+          <form
+            onSubmit={addCashMovement}
+            className="lg:col-span-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-3"
+          >
+            <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Nuevo Movimiento en Caja</h3>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setType("ingreso");
+                  setCategory("Consulta / Coseguro");
+                }}
+                className={`rounded-xl py-2 text-xs font-semibold border ${
+                  type === "ingreso"
+                    ? "bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500 text-emerald-800 dark:text-emerald-200"
+                    : "border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300"
+                }`}
+              >
+                + Ingreso
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setType("egreso");
+                  setCategory("Insumos dentales");
+                }}
+                className={`rounded-xl py-2 text-xs font-semibold border ${
+                  type === "egreso"
+                    ? "bg-rose-50 dark:bg-rose-950/60 border-rose-500 text-rose-800 dark:text-rose-200"
+                    : "border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300"
+                }`}
+              >
+                - Egreso
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Categoría *
+                </label>
+                <input
+                  required
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Medio de cobro
+                </label>
+                <select
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white dark:bg-slate-900"
+                >
+                  {PAYMENT_METHODS.map((pm) => (
+                    <option key={pm} value={pm}>
+                      {pm}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Descripción *
+              </label>
+              <input
+                required
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Ej. Consulta particular / Compra insumos"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Paciente (opcional)
+                </label>
+                <select
+                  value={movPatientId}
+                  onChange={(e) => setMovPatientId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs bg-white dark:bg-slate-900"
+                >
+                  <option value="">-- Ninguno --</option>
+                  {data.patients.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.full_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Profesional (opcional)
+                </label>
+                <select
+                  value={movProfId}
+                  onChange={(e) => setMovProfId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs bg-white dark:bg-slate-900"
+                >
+                  <option value="">-- Ninguno --</option>
+                  {professionals.map((pr) => (
+                    <option key={pr.id} value={pr.id}>
+                      {pr.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Importe ($) *
+              </label>
+              <input
+                type="number"
+                required
+                min={1}
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 py-2.5 text-xs font-semibold text-white hover:bg-blue-700"
+            >
+              <Plus className="h-4 w-4" />
+              Registrar en Caja del Día
+            </button>
+          </form>
+
+          {/* Movimientos del día */}
+          <div className="lg:col-span-8 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">Tipo</th>
+                  <th className="px-4 py-3 font-semibold">Detalle / Profesional</th>
+                  <th className="px-4 py-3 font-semibold">Medio</th>
+                  <th className="px-4 py-3 font-semibold text-right">Importe</th>
+                  <th className="px-3 py-3" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {data.daily.movements.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
+                      No hay movimientos cargados para {formatDateAR(data.daily.date)}.
+                    </td>
+                  </tr>
+                ) : (
+                  data.daily.movements.map((m) => (
+                    <tr key={m.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/70">
+                      <td className="px-4 py-3">
+                        <StatusBadge value={m.type} />
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-slate-900 dark:text-slate-100">{m.description}</p>
+                        <p className="text-slate-400">
+                          {m.category}
+                          {m.professional_name ? ` · ${m.professional_name}` : ""}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{m.payment_method}</td>
+                      <td
+                        className={`px-4 py-3 text-right font-bold whitespace-nowrap ${
+                          m.type === "ingreso" ? "text-emerald-700 dark:text-emerald-300" : "text-rose-700 dark:text-rose-300"
+                        }`}
+                      >
+                        {m.type === "ingreso" ? "+" : "-"}
+                        {formatMoney(m.amount)}
+                      </td>
+                      <td className="px-3 py-3 text-right">
+                        <button
+                          onClick={() => deleteMovement(m.id)}
+                          className="p-1 text-slate-400 hover:text-rose-600"
+                          title="Eliminar movimiento"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}

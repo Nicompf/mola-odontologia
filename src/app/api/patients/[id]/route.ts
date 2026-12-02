@@ -1,0 +1,145 @@
+import { connection, NextRequest } from "next/server";
+import { requireApiAuth } from "@/lib/auth-server";
+import { getDb } from "@/lib/db";
+
+export async function GET(
+  _req: NextRequest,
+  ctx: { params: Promise<{ id: string }> }
+) {
+  await connection();
+  const authError = await requireApiAuth();
+  if (authError) return authError;
+  const { id } = await ctx.params;
+  const patientId = Number(id);
+  const db = getDb();
+
+  const patient = db
+    .prepare(`
+      SELECT p.*, i.name as insurance_name
+      FROM patients p
+      LEFT JOIN insurances i ON i.id = p.insurance_id
+      WHERE p.id = ?
+    `)
+    .get(patientId);
+
+  if (!patient) {
+    return Response.json({ error: "Paciente no encontrado." }, { status: 404 });
+  }
+
+  const clinicalNotes = db
+    .prepare("SELECT * FROM clinical_notes WHERE patient_id = ? ORDER BY id DESC")
+    .all(patientId);
+  const appointments = db
+    .prepare("SELECT * FROM appointments WHERE patient_id = ? ORDER BY date DESC, time DESC")
+    .all(patientId);
+  const budgets = db
+    .prepare("SELECT * FROM budgets WHERE patient_id = ? ORDER BY id DESC")
+    .all(patientId);
+
+  return Response.json({ patient, clinicalNotes, appointments, budgets });
+}
+
+export async function PATCH(
+  req: NextRequest,
+  ctx: { params: Promise<{ id: string }> }
+) {
+  const authError = await requireApiAuth();
+  if (authError) return authError;
+  const { id } = await ctx.params;
+  const patientId = Number(id);
+  const body = await req.json();
+  const db = getDb();
+
+  const existing = db.prepare("SELECT * FROM patients WHERE id = ?").get(patientId);
+  if (!existing) {
+    return Response.json({ error: "Paciente no encontrado." }, { status: 404 });
+  }
+
+  db.prepare(`
+    UPDATE patients SET
+      full_name = ?,
+      dni = ?,
+      phone = ?,
+      email = ?,
+      birth_date = ?,
+      insurance_id = ?,
+      affiliate_number = ?,
+      allergies = ?,
+      notes = ?
+    WHERE id = ?
+  `).run(
+    String(body.full_name ?? existing.full_name).trim(),
+    String(body.dni ?? existing.dni).trim(),
+    String(body.phone ?? existing.phone).trim(),
+    String(body.email ?? existing.email).trim(),
+    String(body.birth_date ?? existing.birth_date).trim(),
+    body.insurance_id === null || body.insurance_id === ""
+      ? null
+      : body.insurance_id !== undefined
+        ? Number(body.insurance_id)
+        : existing.insurance_id,
+    String(body.affiliate_number ?? existing.affiliate_number).trim(),
+    String(body.allergies ?? existing.allergies).trim(),
+    String(body.notes ?? existing.notes).trim(),
+    patientId
+  );
+
+  const patient = db
+    .prepare(`
+      SELECT p.*, i.name as insurance_name
+      FROM patients p
+      LEFT JOIN insurances i ON i.id = p.insurance_id
+      WHERE p.id = ?
+    `)
+    .get(patientId);
+
+  return Response.json({ patient });
+}
+
+export async function POST(
+  req: NextRequest,
+  ctx: { params: Promise<{ id: string }> }
+) {
+  const authError = await requireApiAuth();
+  if (authError) return authError;
+  const { id } = await ctx.params;
+  const patientId = Number(id);
+  const body = await req.json();
+  const procedureName = String(body.procedure_name ?? "").trim();
+
+  if (!procedureName) {
+    return Response.json({ error: "El procedimiento es obligatorio." }, { status: 400 });
+  }
+
+  const db = getDb();
+  const res = db
+    .prepare(`
+      INSERT INTO clinical_notes (patient_id, professional_name, tooth, procedure_name, notes)
+      VALUES (?, ?, ?, ?, ?)
+    `)
+    .run(
+      patientId,
+      String(body.professional_name ?? "").trim(),
+      String(body.tooth ?? "").trim(),
+      procedureName,
+      String(body.notes ?? "").trim()
+    );
+
+  const note = db
+    .prepare("SELECT * FROM clinical_notes WHERE id = ?")
+    .get(Number(res.lastInsertRowid));
+
+  return Response.json({ note }, { status: 201 });
+}
+
+export async function DELETE(
+  _req: NextRequest,
+  ctx: { params: Promise<{ id: string }> }
+) {
+  const authError = await requireApiAuth();
+  if (authError) return authError;
+  const { id } = await ctx.params;
+  const db = getDb();
+  db.prepare("DELETE FROM patients WHERE id = ?").run(Number(id));
+  return Response.json({ ok: true });
+}

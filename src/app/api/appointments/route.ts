@@ -1,0 +1,163 @@
+import { connection, NextRequest } from "next/server";
+import { getAuthenticatedAdmin, requireApiAuth } from "@/lib/auth-server";
+import { getDb } from "@/lib/db";
+
+export async function GET(req: NextRequest) {
+  await connection();
+  const authError = await requireApiAuth();
+  if (authError) return authError;
+  const db = getDb();
+  const date = req.nextUrl.searchParams.get("date")?.trim();
+  const status = req.nextUrl.searchParams.get("status")?.trim();
+
+  const clauses: string[] = [];
+  const params: unknown[] = [];
+
+  if (date) {
+    clauses.push("date = ?");
+    params.push(date);
+  }
+  if (status && status !== "Todos") {
+    clauses.push("status = ?");
+    params.push(status);
+  }
+
+  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+  const appointments = db
+    .prepare(`SELECT * FROM appointments ${where} ORDER BY date ASC, time ASC`)
+    .all(...params);
+
+  return Response.json({ appointments });
+}
+
+export async function POST(req: NextRequest) {
+  const session = await getAuthenticatedAdmin();
+  const body = await req.json();
+  const patientName = String(body.patient_name ?? "").trim();
+  const patientPhone = String(body.patient_phone ?? "").trim();
+  const date = String(body.date ?? "").trim();
+  const time = String(body.time ?? "").trim();
+  const treatment = String(body.treatment ?? "").trim();
+
+  if (!patientName || !patientPhone || !date || !time || !treatment) {
+    return Response.json(
+      { error: "Completá nombre, teléfono, fecha, horario y motivo del turno." },
+      { status: 400 }
+    );
+  }
+
+  const dni = String(body.dni ?? "").trim();
+  const effectiveSource = session ? String(body.source ?? "Panel") : "Web";
+
+  if (effectiveSource === "Web" && !dni) {
+    return Response.json({ error: "El DNI es obligatorio." }, { status: 400 });
+  }
+
+  const coverageType = String(body.coverage_type ?? "").trim();
+  const insurancePlan = String(body.insurance_plan ?? "").trim();
+  const affiliateNumber =
+    coverageType === "Particular" ? "" : String(body.affiliate_number ?? "").trim();
+
+  if (coverageType === "Con Obra Social" && (!insurancePlan || !affiliateNumber)) {
+    return Response.json(
+      { error: "Completá el plan de Obra Social y tu número de afiliado." },
+      { status: 400 }
+    );
+  }
+
+  const db = getDb();
+  let patientId = session && body.patient_id ? Number(body.patient_id) : null;
+  const insuranceName =
+    coverageType === "Particular"
+      ? "Particular"
+      : coverageType === "Con Obra Social"
+        ? insurancePlan
+        : String(body.insurance_name ?? "Particular").trim() || "Particular";
+  const effectiveStatus = session ? String(body.status ?? "Pendiente") : "Pendiente";
+
+  // Si viene de la web o sin patient_id, buscamos por teléfono o creamos el paciente automáticamente
+  if (!patientId) {
+    const cleanDigits = patientPhone.replace(/\D/g, "");
+    const existing = cleanDigits
+      ? (db
+          .prepare("SELECT id FROM patients WHERE REPLACE(REPLACE(phone, '-', ''), ' ', '') LIKE ?")
+          .get(`%${cleanDigits.slice(-8)}%`) as { id: number } | undefined)
+      : undefined;
+
+    if (existing) {
+      patientId = existing.id;
+      if (dni) {
+        db.prepare("UPDATE patients SET dni = ? WHERE id = ? AND dni = ''").run(dni, existing.id);
+      }
+      if (affiliateNumber) {
+        db.prepare(
+          "UPDATE patients SET affiliate_number = ? WHERE id = ? AND affiliate_number = ''"
+        ).run(affiliateNumber, existing.id);
+      }
+    } else {
+      const ins = db
+        .prepare("SELECT id FROM insurances WHERE LOWER(name) LIKE ? LIMIT 1")
+        .get(`%${insuranceName.toLowerCase()}%`) as { id: number } | undefined;
+      const inserted = db
+        .prepare(
+          "INSERT INTO patients (full_name, dni, phone, insurance_id, affiliate_number, notes) VALUES (?, ?, ?, ?, ?, ?)"
+        )
+        .run(
+          patientName,
+          dni,
+          patientPhone,
+          ins?.id ?? null,
+          affiliateNumber,
+          effectiveSource === "Web" ? "Registrado desde turno online" : ""
+        );
+      patientId = Number(inserted.lastInsertRowid);
+    }
+  }
+
+  let professionalId = body.professional_id ? Number(body.professional_id) : null;
+  let professionalName = String(body.professional_name ?? "").trim();
+  if (professionalId && !professionalName) {
+    const prof = db
+      .prepare("SELECT name FROM professionals WHERE id = ?")
+      .get(professionalId) as { name: string } | undefined;
+    professionalName = prof?.name ?? "";
+  } else if (!professionalId && !professionalName) {
+    const firstProf = db
+      .prepare("SELECT id, name FROM professionals WHERE active = 1 ORDER BY id ASC LIMIT 1")
+      .get() as { id: number; name: string } | undefined;
+    if (firstProf) {
+      professionalId = firstProf.id;
+      professionalName = firstProf.name;
+    }
+  }
+
+  const res = db
+    .prepare(`
+      INSERT INTO appointments (
+        patient_id, patient_name, patient_phone, professional_id, professional_name,
+        date, time, duration_min, treatment, insurance_name, affiliate_number, status, source, notes
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `)
+    .run(
+      patientId,
+      patientName,
+      patientPhone,
+      professionalId,
+      professionalName,
+      date,
+      time,
+      Number(body.duration_min ?? 30),
+      treatment,
+      insuranceName,
+      affiliateNumber,
+      effectiveStatus,
+      effectiveSource,
+      String(body.notes ?? "").trim()
+    );
+
+  const appointment = db
+    .prepare("SELECT * FROM appointments WHERE id = ?")
+    .get(Number(res.lastInsertRowid));
+
+  return Response.json({ appointment }, { status: 201 });
+}
