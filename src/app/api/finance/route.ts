@@ -508,6 +508,19 @@ export async function POST(req: NextRequest) {
     return Response.json({ id: Number(res.lastInsertRowid) }, { status: 201 });
   }
 
+  if (action === "update_fixed_expense") {
+    const fixedExpenseId = Number(body.fixed_expense_id);
+    const defaultAmount = Math.max(0, Number(body.default_amount ?? 0));
+    if (!fixedExpenseId || !Number.isFinite(defaultAmount)) {
+      return Response.json({ error: "Gasto fijo o monto inválido." }, { status: 400 });
+    }
+    db.prepare("UPDATE fixed_expenses SET default_amount = ? WHERE id = ? AND active = 1").run(
+      defaultAmount,
+      fixedExpenseId
+    );
+    return Response.json({ ok: true });
+  }
+
   if (action === "pay_fixed_expense") {
     const fixedExpenseId = Number(body.fixed_expense_id);
     const amount = Number(body.amount ?? 0);

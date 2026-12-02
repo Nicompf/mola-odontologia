@@ -47,10 +47,9 @@ export function MonthlyResultsTab({
   const [fixedDefaultAmount, setFixedDefaultAmount] = useState("");
   const [fixedDueDay, setFixedDueDay] = useState("10");
 
-  const [payingFixed, setPayingFixed] = useState<FixedExpenseRow | null>(null);
-  const [payFixedAmount, setPayFixedAmount] = useState("");
-  const [payFixedDate, setPayFixedDate] = useState("");
-  const [payFixedMethod, setPayFixedMethod] = useState<string>("Transferencia");
+  const [editedAmounts, setEditedAmounts] = useState<Record<number, string>>({});
+  const [payingFixedId, setPayingFixedId] = useState<number | null>(null);
+  const [fixedError, setFixedError] = useState("");
 
   async function addFixedExpense(e: React.FormEvent) {
     e.preventDefault();
@@ -75,39 +74,85 @@ export function MonthlyResultsTab({
     }
   }
 
-  async function submitFixedPayment(e: React.FormEvent) {
-    e.preventDefault();
-    if (!payingFixed) return;
+  async function saveFixedDefaultAmount(fe: FixedExpenseRow) {
+    const draft = editedAmounts[fe.id];
+    if (draft === undefined) return;
+    const nextAmount = Math.max(0, Number(draft || 0));
+    if (!Number.isFinite(nextAmount) || nextAmount === fe.default_amount) {
+      setEditedAmounts((prev) => {
+        const copy = { ...prev };
+        delete copy[fe.id];
+        return copy;
+      });
+      return;
+    }
     const res = await fetch("/api/finance", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        action: "pay_fixed_expense",
-        fixed_expense_id: payingFixed.id,
-        amount: Number(payFixedAmount),
-        date: payFixedDate || data.today,
-        payment_method: payFixedMethod,
-        update_default: payingFixed.default_amount === 0,
+        action: "update_fixed_expense",
+        fixed_expense_id: fe.id,
+        default_amount: nextAmount,
       }),
     });
     if (res.ok) {
-      setPayingFixed(null);
-      setPayFixedAmount("");
+      setEditedAmounts((prev) => {
+        const copy = { ...prev };
+        delete copy[fe.id];
+        return copy;
+      });
       await onRefresh();
     }
   }
 
-  async function removeFixedExpense(id: number) {
-    const res = await fetch("/api/finance", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "delete_fixed_expense",
-        fixed_expense_id: id,
-      }),
-    });
+  async function payFixedOneClick(fe: FixedExpenseRow) {
+    setFixedError("");
+    const rawDraft = editedAmounts[fe.id];
+    const amountToPay = rawDraft !== undefined ? Number(rawDraft) : fe.default_amount;
+    if (!Number.isFinite(amountToPay) || amountToPay <= 0) {
+      setFixedError(`Ingresá un monto habitual mayor a $ 0 en "${fe.name}" para poder pagar.`);
+      return;
+    }
+
+    const activeMonth = selectedMonth || data.today.slice(0, 7);
+    let payDate = data.today;
+    if (activeMonth !== data.today.slice(0, 7)) {
+      const [yStr, mStr] = activeMonth.split("-");
+      const maxDay = new Date(Number(yStr), Number(mStr), 0).getDate();
+      const clampedDay = Math.min(fe.due_day, maxDay);
+      payDate = `${activeMonth}-${String(clampedDay).padStart(2, "0")}`;
+    }
+
+    setPayingFixedId(fe.id);
+    try {
+      const res = await fetch("/api/finance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "pay_fixed_expense",
+          fixed_expense_id: fe.id,
+          amount: amountToPay,
+          date: payDate,
+          payment_method: "Transferencia",
+          update_default: true,
+        }),
+      });
+      if (res.ok) {
+        setEditedAmounts((prev) => {
+          const copy = { ...prev };
+          delete copy[fe.id];
+          return copy;
+        });
+        await onRefresh();
+      }
+    } finally {
+      setPayingFixedId(null);
+    }
+  }
+
+  async function deleteExpenseMovement(id: number) {
+    const res = await fetch(`/api/cash/${id}`, { method: "DELETE" });
     if (res.ok) {
-      if (payingFixed?.id === id) setPayingFixed(null);
       await onRefresh();
     }
   }
@@ -517,16 +562,40 @@ export function MonthlyResultsTab({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {m.fixedExpenses.map((fe) => {
                 const paid = fe.paid_this_month > 0;
-                const defaultDate =
-                  selectedMonth && selectedMonth !== data.today.slice(0, 7)
-                    ? `${selectedMonth}-${String(fe.due_day).padStart(2, "0")}`
-                    : data.today;
+                const currentValue =
+                  editedAmounts[fe.id] !== undefined
+                    ? editedAmounts[fe.id]
+                    : fe.default_amount > 0
+                      ? String(fe.default_amount)
+                      : "";
                 return (
                   <tr key={fe.id}>
                     <td className="px-4 py-3 font-bold text-slate-900 dark:text-slate-100">{fe.name}</td>
                     <td className="px-4 py-3 text-slate-500 dark:text-slate-400">Día {fe.due_day} de cada mes</td>
-                    <td className="px-4 py-3 text-right font-semibold text-slate-700 dark:text-slate-200">
-                      {fe.default_amount > 0 ? formatMoney(fe.default_amount) : "A definir"}
+                    <td className="px-4 py-3 text-right">
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <span className="text-slate-400 font-semibold">$</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="any"
+                          value={currentValue}
+                          placeholder="0"
+                          aria-label={`Monto habitual de ${fe.name}`}
+                          onChange={(e) => {
+                            setFixedError("");
+                            setEditedAmounts((prev) => ({ ...prev, [fe.id]: e.target.value }));
+                          }}
+                          onBlur={() => void saveFixedDefaultAmount(fe)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              e.currentTarget.blur();
+                            }
+                          }}
+                          className="w-28 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-right text-xs font-semibold text-slate-800 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
+                        />
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-right">
                       {paid ? (
@@ -541,27 +610,21 @@ export function MonthlyResultsTab({
                       )}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <div className="inline-flex items-center gap-1.5">
+                      {paid ? (
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-600/15 dark:bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Pagado
+                        </span>
+                      ) : (
                         <button
                           type="button"
-                          onClick={() => {
-                            setPayingFixed(fe);
-                            setPayFixedAmount(fe.default_amount > 0 ? String(fe.default_amount) : "");
-                            setPayFixedDate(defaultDate);
-                          }}
-                          className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                          disabled={payingFixedId === fe.id}
+                          onClick={() => void payFixedOneClick(fe)}
+                          className="rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
                         >
-                          {paid ? "Agregar pago" : "Registrar pago"}
+                          {payingFixedId === fe.id ? "Pagando..." : "Pagar"}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => removeFixedExpense(fe.id)}
-                          title="Quitar gasto fijo"
-                          className="rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 text-slate-400 hover:text-rose-600 hover:border-rose-300 dark:hover:border-rose-700"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
+                      )}
                     </td>
                   </tr>
                 );
@@ -570,74 +633,10 @@ export function MonthlyResultsTab({
           </table>
         </div>
 
-        {payingFixed && (
-          <form
-            onSubmit={submitFixedPayment}
-            className="rounded-xl border border-blue-200 dark:border-blue-800/60 bg-blue-50/60 dark:bg-blue-950/40 p-4 flex flex-wrap items-end gap-3"
-          >
-            <div>
-              <p className="text-xs font-bold text-blue-900 dark:text-blue-200">
-                Registrar pago: {payingFixed.name}
-              </p>
-              <p className="text-[11px] text-blue-700 dark:text-blue-300">
-                Se registrará como egreso operativo en Caja y Flujo del Mes
-              </p>
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Monto ($) *
-              </label>
-              <input
-                type="number"
-                required
-                min={1}
-                value={payFixedAmount}
-                onChange={(e) => setPayFixedAmount(e.target.value)}
-                placeholder="Importe"
-                className="rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs w-32"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Fecha
-              </label>
-              <input
-                type="date"
-                value={payFixedDate || data.today}
-                onChange={(e) => setPayFixedDate(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Medio
-              </label>
-              <select
-                value={payFixedMethod}
-                onChange={(e) => setPayFixedMethod(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
-              >
-                {PAYMENT_METHODS.map((pm) => (
-                  <option key={pm} value={pm}>
-                    {pm}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" /> Confirmar Pago
-            </button>
-            <button
-              type="button"
-              onClick={() => setPayingFixed(null)}
-              className="rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
-            >
-              Cancelar
-            </button>
-          </form>
+        {fixedError && (
+          <p className="text-xs font-medium text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 rounded-lg">
+            {fixedError}
+          </p>
         )}
       </div>
 
@@ -749,6 +748,7 @@ export function MonthlyResultsTab({
                   <th className="py-2">Categoría / Detalle</th>
                   <th className="py-2">Medio</th>
                   <th className="py-2 text-right">Importe</th>
+                  <th className="py-2 text-right" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -762,6 +762,16 @@ export function MonthlyResultsTab({
                     <td className="py-2.5 text-slate-600 dark:text-slate-300">{ex.payment_method}</td>
                     <td className="py-2.5 text-right font-bold text-rose-700 dark:text-rose-300">
                       -{formatMoney(ex.amount)}
+                    </td>
+                    <td className="py-2.5 text-right pl-2">
+                      <button
+                        type="button"
+                        onClick={() => void deleteExpenseMovement(ex.id)}
+                        title="Eliminar movimiento"
+                        className="p-1 text-slate-400 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </td>
                   </tr>
                 ))}
