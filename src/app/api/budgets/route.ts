@@ -1,14 +1,7 @@
 import { connection, NextRequest } from "next/server";
 import { requireApiAuth } from "@/lib/auth-server";
+import { parseBudgetOptions, sanitizeBudgetItems } from "@/lib/budgets-shared";
 import { getDb } from "@/lib/db";
-
-interface BudgetItemInput {
-  phase?: string;
-  description: string;
-  tooth?: string;
-  quantity?: number;
-  unit_price: number;
-}
 
 export async function GET() {
   await connection();
@@ -59,50 +52,18 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   const patientId = Number(body.patient_id);
   const title = String(body.title ?? "").trim();
-  const itemsInput = Array.isArray(body.items) ? (body.items as BudgetItemInput[]) : [];
+  const cleanItems = sanitizeBudgetItems(body.items);
 
-  if (!patientId || !title || itemsInput.length === 0) {
+  if (!patientId || !title || cleanItems.length === 0) {
     return Response.json(
-      { error: "Seleccioná un paciente, título y al menos un ítem." },
+      { error: "Seleccioná un paciente, título y al menos una prestación válida." },
       { status: 400 }
     );
   }
 
-  const discount = Math.max(0, Number(body.discount_amount ?? 0));
-  const cleanItems = itemsInput
-    .filter((it) => String(it.description ?? "").trim() !== "")
-    .map((it) => {
-      const qty = Math.max(1, Number(it.quantity ?? 1));
-      const unitPrice = Math.max(0, Number(it.unit_price ?? 0));
-      return {
-        phase: String(it.phase ?? "").trim(),
-        description: String(it.description).trim(),
-        tooth: String(it.tooth ?? "").trim(),
-        quantity: qty,
-        unit_price: unitPrice,
-        subtotal: qty * unitPrice,
-      };
-    });
-
-  if (cleanItems.length === 0) {
-    return Response.json({ error: "Agregá al menos una prestación válida." }, { status: 400 });
-  }
-
+  const opts = parseBudgetOptions(body);
   const gross = cleanItems.reduce((acc, it) => acc + it.subtotal, 0);
-  const totalAmount = Math.max(0, gross - discount);
-
-  const validityDays = Math.max(1, Number(body.validity_days ?? 20) || 20);
-  const cashDiscountPercent = Math.max(0, Math.min(100, Number(body.cash_discount_percent ?? 10)));
-  const cashPaymentNote = String(
-    body.cash_payment_note ??
-      "Se abona el 50% al iniciar el tratamiento y el 50% restante al finalizar."
-  ).trim();
-  const creditInstallments = Math.max(0, Number(body.credit_installments ?? 3));
-  const perProcedureNote = String(
-    body.per_procedure_note ??
-      "Sino, ir abonando a medida que se realiza cada prestación, teniendo en cuenta que las prótesis y provisorios se pagan en su totalidad."
-  ).trim();
-  const estimatedDuration = String(body.estimated_duration ?? "40-60 días").trim();
+  const totalAmount = Math.max(0, gross - opts.discount);
 
   const db = getDb();
   const res = db
@@ -119,17 +80,17 @@ export async function POST(req: NextRequest) {
       body.professional_id ? Number(body.professional_id) : null,
       title,
       String(body.insurance_name ?? "Particular").trim() || "Particular",
-      discount,
+      opts.discount,
       totalAmount,
       String(body.status ?? "Enviado"),
       String(body.notes ?? "").trim(),
       String(body.valid_until ?? "").trim(),
-      validityDays,
-      cashDiscountPercent,
-      cashPaymentNote,
-      creditInstallments,
-      perProcedureNote,
-      estimatedDuration
+      opts.validityDays,
+      opts.cashDiscountPercent,
+      opts.cashPaymentNote,
+      opts.creditInstallments,
+      opts.perProcedureNote,
+      opts.estimatedDuration
     );
 
   const budgetId = Number(res.lastInsertRowid);

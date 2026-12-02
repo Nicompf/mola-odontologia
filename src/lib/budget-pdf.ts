@@ -14,6 +14,8 @@ export interface BudgetItemPdf {
 
 export interface BudgetPdfData {
   id: number;
+  patient_id?: number;
+  professional_id?: number | null;
   patient_name: string;
   patient_phone: string;
   professional_name: string | null;

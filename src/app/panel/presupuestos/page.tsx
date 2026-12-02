@@ -5,6 +5,7 @@ import {
   DollarSign,
   FileDown,
   MessageCircle,
+  Pencil,
   Plus,
   Printer,
   Trash2,
@@ -76,6 +77,7 @@ export default function PresupuestosPage() {
   });
 
   const [showNewModal, setShowNewModal] = useState(false);
+  const [editingBudget, setEditingBudget] = useState<Budget | null>(null);
   const [payBudget, setPayBudget] = useState<Budget | null>(null);
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState<string>("Transferencia");
@@ -157,44 +159,96 @@ export default function PresupuestosPage() {
   const draftInstallmentVal =
     draftInstallments > 0 ? Math.round(draftNet / draftInstallments) : 0;
 
-  async function createBudget(e: React.FormEvent) {
+  function resetFormToDefaults() {
+    const firstPatient = patients[0];
+    setPatientId(firstPatient ? String(firstPatient.id) : "");
+    setProfessionalId(professionals[0] ? String(professionals[0].id) : "");
+    setTitle("");
+    setInsuranceName(firstPatient?.insurance_name ?? "Particular");
+    setDiscountAmount("0");
+    setValidityDays("20");
+    setCashDiscountPercent("10");
+    setCashPaymentNote(DEFAULT_CASH_NOTE);
+    setCreditInstallments("3");
+    setPerProcedureNote(DEFAULT_PER_PROC_NOTE);
+    setEstimatedDuration(DEFAULT_DURATION);
+    setNotes("");
+    setItems([
+      { phase: "Fase Periodontal", description: "", tooth: "", quantity: 1, unit_price: 0 },
+    ]);
+  }
+
+  function openCreateModal() {
+    setEditingBudget(null);
+    resetFormToDefaults();
+    setShowNewModal(true);
+  }
+
+  function openEditModal(b: Budget) {
+    setEditingBudget(b);
+    setPatientId(b.patient_id ? String(b.patient_id) : patients[0] ? String(patients[0].id) : "");
+    setProfessionalId(b.professional_id ? String(b.professional_id) : "");
+    setTitle(b.title);
+    setInsuranceName(b.insurance_name || "Particular");
+    setDiscountAmount(String(b.discount_amount ?? 0));
+    setValidityDays(String(b.validity_days ?? 20));
+    setCashDiscountPercent(String(b.cash_discount_percent ?? 10));
+    setCashPaymentNote(b.cash_payment_note ?? DEFAULT_CASH_NOTE);
+    setCreditInstallments(String(b.credit_installments ?? 3));
+    setPerProcedureNote(b.per_procedure_note ?? DEFAULT_PER_PROC_NOTE);
+    setEstimatedDuration(b.estimated_duration ?? DEFAULT_DURATION);
+    setNotes(b.notes ?? "");
+    setItems(
+      b.items.length > 0
+        ? b.items.map((it) => ({
+            phase: it.phase ?? "",
+            description: it.description,
+            tooth: it.tooth ?? "",
+            quantity: it.quantity || 1,
+            unit_price: it.unit_price || 0,
+          }))
+        : [{ phase: "Fase Periodontal", description: "", tooth: "", quantity: 1, unit_price: 0 }]
+    );
+    setShowNewModal(true);
+  }
+
+  async function saveBudget(e: React.FormEvent) {
     e.preventDefault();
     const days = Math.max(1, Number(validityDays || 20));
-    const res = await fetch("/api/budgets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        patient_id: Number(patientId),
-        professional_id: professionalId ? Number(professionalId) : null,
-        title,
-        insurance_name: insuranceName,
-        discount_amount: Number(discountAmount || 0),
-        status: "Enviado",
-        notes,
-        valid_until: addDaysISO(todayISO(), days),
-        validity_days: days,
-        cash_discount_percent: Number(cashDiscountPercent || 0),
-        cash_payment_note: cashPaymentNote,
-        credit_installments: Number(creditInstallments || 0),
-        per_procedure_note: perProcedureNote,
-        estimated_duration: estimatedDuration,
-        items,
-      }),
-    });
+    const baseDate = editingBudget?.created_at
+      ? editingBudget.created_at.slice(0, 10)
+      : todayISO();
+
+    const payload = {
+      patient_id: Number(patientId),
+      professional_id: professionalId ? Number(professionalId) : null,
+      title,
+      insurance_name: insuranceName,
+      discount_amount: Number(discountAmount || 0),
+      status: editingBudget?.status ?? "Enviado",
+      notes,
+      valid_until: addDaysISO(baseDate, days),
+      validity_days: days,
+      cash_discount_percent: Number(cashDiscountPercent || 0),
+      cash_payment_note: cashPaymentNote,
+      credit_installments: Number(creditInstallments || 0),
+      per_procedure_note: perProcedureNote,
+      estimated_duration: estimatedDuration,
+      items,
+    };
+
+    const res = await fetch(
+      editingBudget ? `/api/budgets/${editingBudget.id}` : "/api/budgets",
+      {
+        method: editingBudget ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }
+    );
     if (res.ok) {
       setShowNewModal(false);
-      setTitle("");
-      setDiscountAmount("0");
-      setValidityDays("20");
-      setCashDiscountPercent("10");
-      setCashPaymentNote(DEFAULT_CASH_NOTE);
-      setCreditInstallments("3");
-      setPerProcedureNote(DEFAULT_PER_PROC_NOTE);
-      setEstimatedDuration(DEFAULT_DURATION);
-      setNotes("");
-      setItems([
-        { phase: "Fase Periodontal", description: "", tooth: "", quantity: 1, unit_price: 0 },
-      ]);
+      setEditingBudget(null);
+      resetFormToDefaults();
       await loadAll();
     }
   }
@@ -296,7 +350,7 @@ export default function PresupuestosPage() {
       subtitle="Armá presupuestos por tratamiento, envialos por WhatsApp y cobrá entregas en Caja"
       actions={
         <button
-          onClick={() => setShowNewModal(true)}
+          onClick={openCreateModal}
           className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 shadow-sm"
         >
           <Plus className="h-4 w-4" />
@@ -349,6 +403,13 @@ export default function PresupuestosPage() {
                     >
                       <MessageCircle className="h-3.5 w-3.5" />
                       Enviar WA
+                    </button>
+                    <button
+                      onClick={() => openEditModal(b)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Editar
                     </button>
                     <button
                       onClick={() => downloadBudgetPdf(b, clinicInfo)}
@@ -590,21 +651,26 @@ export default function PresupuestosPage() {
         );
       })()}
 
-      {/* Modal Nuevo Presupuesto */}
+      {/* Modal Crear / Editar Presupuesto */}
       {showNewModal && (
         <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-3xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-              <h2 className="font-bold text-lg text-slate-900 dark:text-slate-100">Crear Presupuesto</h2>
+              <h2 className="font-bold text-lg text-slate-900 dark:text-slate-100">
+                {editingBudget ? "Editar Presupuesto" : "Crear Presupuesto"}
+              </h2>
               <button
-                onClick={() => setShowNewModal(false)}
+                onClick={() => {
+                  setShowNewModal(false);
+                  setEditingBudget(null);
+                }}
                 className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:bg-slate-800"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <form onSubmit={createBudget} className="space-y-4">
+            <form onSubmit={saveBudget} className="space-y-4">
               <div className="grid sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -896,7 +962,10 @@ export default function PresupuestosPage() {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowNewModal(false)}
+                  onClick={() => {
+                    setShowNewModal(false);
+                    setEditingBudget(null);
+                  }}
                   className="rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
                 >
                   Cancelar
@@ -905,7 +974,7 @@ export default function PresupuestosPage() {
                   type="submit"
                   className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
                 >
-                  Guardar Presupuesto
+                  {editingBudget ? "Guardar Cambios" : "Guardar Presupuesto"}
                 </button>
               </div>
             </form>

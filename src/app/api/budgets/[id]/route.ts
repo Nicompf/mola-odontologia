@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { requireApiAuth } from "@/lib/auth-server";
+import { parseBudgetOptions, sanitizeBudgetItems } from "@/lib/budgets-shared";
 import { getDb } from "@/lib/db";
 import { todayISO } from "@/lib/format";
 
@@ -69,6 +70,80 @@ export async function PATCH(
       budgetId,
       existing.professional_id ?? null
     );
+  } else if (Array.isArray(body.items)) {
+    const patientId = Number(body.patient_id ?? existing.patient_id);
+    const title = String(body.title ?? existing.title).trim();
+    const cleanItems = sanitizeBudgetItems(body.items);
+
+    if (!patientId || !title || cleanItems.length === 0) {
+      return Response.json(
+        { error: "Seleccioná un paciente, título y al menos una prestación válida." },
+        { status: 400 }
+      );
+    }
+
+    const opts = parseBudgetOptions(body);
+    const gross = cleanItems.reduce((acc, it) => acc + it.subtotal, 0);
+    const totalAmount = Math.max(0, gross - opts.discount);
+
+    db.exec("BEGIN TRANSACTION");
+    try {
+      db.prepare(`
+        UPDATE budgets
+        SET patient_id = ?,
+            professional_id = ?,
+            title = ?,
+            insurance_name = ?,
+            discount_amount = ?,
+            total_amount = ?,
+            notes = ?,
+            valid_until = ?,
+            validity_days = ?,
+            cash_discount_percent = ?,
+            cash_payment_note = ?,
+            credit_installments = ?,
+            per_procedure_note = ?,
+            estimated_duration = ?
+        WHERE id = ?
+      `).run(
+        patientId,
+        body.professional_id ? Number(body.professional_id) : null,
+        title,
+        String(body.insurance_name ?? "Particular").trim() || "Particular",
+        opts.discount,
+        totalAmount,
+        String(body.notes ?? "").trim(),
+        String(body.valid_until ?? "").trim(),
+        opts.validityDays,
+        opts.cashDiscountPercent,
+        opts.cashPaymentNote,
+        opts.creditInstallments,
+        opts.perProcedureNote,
+        opts.estimatedDuration,
+        budgetId
+      );
+
+      db.prepare("DELETE FROM budget_items WHERE budget_id = ?").run(budgetId);
+      const insertItem = db.prepare(`
+        INSERT INTO budget_items (budget_id, phase, description, tooth, quantity, unit_price, subtotal)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const it of cleanItems) {
+        insertItem.run(
+          budgetId,
+          it.phase,
+          it.description,
+          it.tooth,
+          it.quantity,
+          it.unit_price,
+          it.subtotal
+        );
+      }
+      db.exec("COMMIT");
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
   } else {
     db.prepare("UPDATE budgets SET status = ?, notes = ? WHERE id = ?").run(
       String(body.status ?? existing.status),
