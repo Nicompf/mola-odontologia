@@ -11,14 +11,16 @@ export async function PATCH(
   const { id } = await ctx.params;
   const apptId = Number(id);
   const body = await req.json();
-  const db = getDb();
+  const db = await getDb();
 
-  const existing = db.prepare("SELECT * FROM appointments WHERE id = ?").get(apptId);
+  const existing = await db
+    .prepare("SELECT * FROM appointments WHERE id = ?")
+    .get<Record<string, string>>(apptId);
   if (!existing) {
     return Response.json({ error: "Turno no encontrado." }, { status: 404 });
   }
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE appointments SET
       status = ?,
       date = ?,
@@ -37,7 +39,7 @@ export async function PATCH(
     apptId
   );
 
-  const appointment = db.prepare("SELECT * FROM appointments WHERE id = ?").get(apptId);
+  const appointment = await db.prepare("SELECT * FROM appointments WHERE id = ?").get(apptId);
   return Response.json({ appointment });
 }
 
@@ -48,7 +50,7 @@ export async function DELETE(
   const authError = await requireApiAuth();
   if (authError) return authError;
   const { id } = await ctx.params;
-  const db = getDb();
-  db.prepare("DELETE FROM appointments WHERE id = ?").run(Number(id));
+  const db = await getDb();
+  await db.prepare("DELETE FROM appointments WHERE id = ?").run(Number(id));
   return Response.json({ ok: true });
 }

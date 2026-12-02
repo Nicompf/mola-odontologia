@@ -7,10 +7,10 @@ export async function GET() {
   await connection();
   const authError = await requireApiAuth();
   if (authError) return authError;
-  const db = getDb();
+  const db = await getDb();
 
-  const insurances = db.prepare("SELECT * FROM insurances ORDER BY id ASC").all();
-  const claims = db
+  const insurances = await db.prepare("SELECT * FROM insurances ORDER BY id ASC").all();
+  const claims = await db
     .prepare(`
       SELECT ic.*, i.name as insurance_name
       FROM insurance_claims ic
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
   const authError = await requireApiAuth();
   if (authError) return authError;
   const body = await req.json();
-  const db = getDb();
+  const db = await getDb();
 
   if (body.kind === "claim") {
     const insuranceId = Number(body.insurance_id);
@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const res = db
+    const res = await db
       .prepare(`
         INSERT INTO insurance_claims (
           insurance_id, patient_id, patient_name, procedure_code, procedure_name, amount, status, period, notes
@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
         String(body.notes ?? "").trim()
       );
 
-    const claim = db
+    const claim = await db
       .prepare(`
         SELECT ic.*, i.name as insurance_name
         FROM insurance_claims ic
@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: "El nombre de la obra social es obligatorio." }, { status: 400 });
   }
 
-  const res = db
+  const res = await db
     .prepare(`
       INSERT INTO insurances (name, plan, coverage_note, copay_percent, billing_day, active)
       VALUES (?, ?, ?, ?, ?, 1)
@@ -89,7 +89,7 @@ export async function POST(req: NextRequest) {
       Number(body.billing_day ?? 10)
     );
 
-  const insurance = db
+  const insurance = await db
     .prepare("SELECT * FROM insurances WHERE id = ?")
     .get(Number(res.lastInsertRowid));
 

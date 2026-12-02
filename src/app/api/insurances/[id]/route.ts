@@ -12,28 +12,26 @@ export async function PATCH(
   const { id } = await ctx.params;
   const itemId = Number(id);
   const body = await req.json();
-  const db = getDb();
+  const db = await getDb();
 
   if (body.kind === "claim") {
-    const existing = db
+    const existing = await db
       .prepare(`
         SELECT ic.*, i.name as insurance_name
         FROM insurance_claims ic
         JOIN insurances i ON i.id = ic.insurance_id
         WHERE ic.id = ?
       `)
-      .get(itemId) as
-      | {
-          id: number;
-          insurance_id: number;
-          insurance_name: string;
-          patient_id: number | null;
-          patient_name: string;
-          procedure_name: string;
-          amount: number;
-          status: string;
-        }
-      | undefined;
+      .get<{
+        id: number;
+        insurance_id: number;
+        insurance_name: string;
+        patient_id: number | null;
+        patient_name: string;
+        procedure_name: string;
+        amount: number;
+        status: string;
+      }>(itemId);
 
     if (!existing) {
       return Response.json({ error: "Orden no encontrada." }, { status: 404 });
@@ -49,36 +47,40 @@ export async function PATCH(
           : undefined;
 
     if (nextStatus === "Presentada") {
-      db.prepare(
-        "UPDATE insurance_claims SET status = ?, observation_reason = '', presented_at = ? WHERE id = ?"
-      ).run(nextStatus, today, itemId);
+      await db
+        .prepare(
+          "UPDATE insurance_claims SET status = ?, observation_reason = '', presented_at = ? WHERE id = ?"
+        )
+        .run(nextStatus, today, itemId);
     } else if (nextStatus === "Observada") {
-      db.prepare(
-        "UPDATE insurance_claims SET status = ?, observation_reason = ? WHERE id = ?"
-      ).run(nextStatus, obsReason ?? "Observada por auditoría", itemId);
+      await db
+        .prepare("UPDATE insurance_claims SET status = ?, observation_reason = ? WHERE id = ?")
+        .run(nextStatus, obsReason ?? "Observada por auditoría", itemId);
     } else if (nextStatus === "Cobrada") {
-      db.prepare(
-        "UPDATE insurance_claims SET status = ?, collected_at = ? WHERE id = ?"
-      ).run(nextStatus, today, itemId);
+      await db
+        .prepare("UPDATE insurance_claims SET status = ?, collected_at = ? WHERE id = ?")
+        .run(nextStatus, today, itemId);
     } else {
-      db.prepare("UPDATE insurance_claims SET status = ? WHERE id = ?").run(nextStatus, itemId);
+      await db.prepare("UPDATE insurance_claims SET status = ? WHERE id = ?").run(nextStatus, itemId);
     }
 
     // Si pasa a Cobrada y se pidió registrar en caja
     if (nextStatus === "Cobrada" && existing.status !== "Cobrada" && body.register_cash) {
-      db.prepare(`
-        INSERT INTO cash_movements (date, type, category, description, amount, payment_method, patient_id, insurance_id)
-        VALUES (?, 'ingreso', 'Liquidación Obra Social', ?, ?, 'Transferencia', ?, ?)
-      `).run(
-        todayISO(),
-        `${existing.insurance_name} - ${existing.patient_name} (${existing.procedure_name})`,
-        existing.amount,
-        existing.patient_id,
-        existing.insurance_id
-      );
+      await db
+        .prepare(`
+          INSERT INTO cash_movements (date, type, category, description, amount, payment_method, patient_id, insurance_id)
+          VALUES (?, 'ingreso', 'Liquidación Obra Social', ?, ?, 'Transferencia', ?, ?)
+        `)
+        .run(
+          todayISO(),
+          `${existing.insurance_name} - ${existing.patient_name} (${existing.procedure_name})`,
+          existing.amount,
+          existing.patient_id,
+          existing.insurance_id
+        );
     }
 
-    const claim = db
+    const claim = await db
       .prepare(`
         SELECT ic.*, i.name as insurance_name
         FROM insurance_claims ic
@@ -90,11 +92,11 @@ export async function PATCH(
     return Response.json({ claim });
   }
 
-  db.prepare("UPDATE insurances SET active = ? WHERE id = ?").run(
+  await db.prepare("UPDATE insurances SET active = ? WHERE id = ?").run(
     body.active ? 1 : 0,
     itemId
   );
-  const insurance = db.prepare("SELECT * FROM insurances WHERE id = ?").get(itemId);
+  const insurance = await db.prepare("SELECT * FROM insurances WHERE id = ?").get(itemId);
   return Response.json({ insurance });
 }
 
@@ -106,11 +108,11 @@ export async function DELETE(
   if (authError) return authError;
   const { id } = await ctx.params;
   const kind = req.nextUrl.searchParams.get("kind");
-  const db = getDb();
+  const db = await getDb();
   if (kind === "claim") {
-    db.prepare("DELETE FROM insurance_claims WHERE id = ?").run(Number(id));
+    await db.prepare("DELETE FROM insurance_claims WHERE id = ?").run(Number(id));
   } else {
-    db.prepare("DELETE FROM insurances WHERE id = ?").run(Number(id));
+    await db.prepare("DELETE FROM insurances WHERE id = ?").run(Number(id));
   }
   return Response.json({ ok: true });
 }

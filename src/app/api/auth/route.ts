@@ -10,10 +10,10 @@ export async function GET() {
   if (!session) {
     return Response.json({ authenticated: false }, { status: 401 });
   }
-  const db = getDb();
-  const user = db
+  const db = await getDb();
+  const user = await db
     .prepare("SELECT username, display_name FROM admin_users WHERE username = ?")
-    .get(session.username) as { username: string; display_name: string } | undefined;
+    .get<{ username: string; display_name: string }>(session.username);
 
   return Response.json({
     authenticated: true,
@@ -30,12 +30,10 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: "Ingresá usuario y contraseña." }, { status: 400 });
   }
 
-  const db = getDb();
-  const user = db
+  const db = await getDb();
+  const user = await db
     .prepare("SELECT id, username, password_hash, display_name FROM admin_users WHERE username = ?")
-    .get(username) as
-    | { id: number; username: string; password_hash: string; display_name: string }
-    | undefined;
+    .get<{ id: number; username: string; password_hash: string; display_name: string }>(username);
 
   if (!user || !verifyPassword(password, user.password_hash)) {
     return Response.json({ error: "Usuario o contraseña incorrectos." }, { status: 401 });
@@ -74,16 +72,16 @@ export async function PUT(req: NextRequest) {
     );
   }
 
-  const db = getDb();
-  const user = db
+  const db = await getDb();
+  const user = await db
     .prepare("SELECT id, password_hash FROM admin_users WHERE username = ?")
-    .get(session.username) as { id: number; password_hash: string } | undefined;
+    .get<{ id: number; password_hash: string }>(session.username);
 
   if (!user || !verifyPassword(currentPassword, user.password_hash)) {
     return Response.json({ error: "La contraseña actual no coincide." }, { status: 400 });
   }
 
-  db.prepare("UPDATE admin_users SET username = ?, password_hash = ? WHERE id = ?").run(
+  await db.prepare("UPDATE admin_users SET username = ?, password_hash = ? WHERE id = ?").run(
     newUsername,
     hashPassword(newPassword),
     user.id

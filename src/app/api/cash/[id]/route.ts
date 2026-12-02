@@ -9,7 +9,7 @@ export async function DELETE(
   const authError = await requireApiAuth();
   if (authError) return authError;
   const { id } = await ctx.params;
-  const db = getDb();
-  db.prepare("DELETE FROM cash_movements WHERE id = ?").run(Number(id));
+  const db = await getDb();
+  await db.prepare("DELETE FROM cash_movements WHERE id = ?").run(Number(id));
   return Response.json({ ok: true });
 }

@@ -13,28 +13,26 @@ export async function PATCH(
   const { id } = await ctx.params;
   const budgetId = Number(id);
   const body = await req.json();
-  const db = getDb();
+  const db = await getDb();
 
-  const existing = db
+  const existing = await db
     .prepare(`
       SELECT b.*, p.full_name as patient_name
       FROM budgets b
       JOIN patients p ON p.id = b.patient_id
       WHERE b.id = ?
     `)
-    .get(budgetId) as
-    | {
-        id: number;
-        patient_id: number;
-        professional_id: number | null;
-        patient_name: string;
-        title: string;
-        total_amount: number;
-        paid_amount: number;
-        status: string;
-        notes: string;
-      }
-    | undefined;
+    .get<{
+      id: number;
+      patient_id: number;
+      professional_id: number | null;
+      patient_name: string;
+      title: string;
+      total_amount: number;
+      paid_amount: number;
+      status: string;
+      notes: string;
+    }>(budgetId);
 
   if (!existing) {
     return Response.json({ error: "Presupuesto no encontrado." }, { status: 404 });
@@ -52,13 +50,13 @@ export async function PATCH(
           ? "En curso"
           : existing.status;
 
-    db.prepare("UPDATE budgets SET paid_amount = ?, status = ? WHERE id = ?").run(
+    await db.prepare("UPDATE budgets SET paid_amount = ?, status = ? WHERE id = ?").run(
       newPaid,
       nextStatus,
       budgetId
     );
 
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO cash_movements (date, type, category, description, amount, payment_method, patient_id, budget_id, professional_id)
       VALUES (?, 'ingreso', 'Cobro presupuesto', ?, ?, ?, ?, ?, ?)
     `).run(
@@ -86,9 +84,8 @@ export async function PATCH(
     const gross = cleanItems.reduce((acc, it) => acc + it.subtotal, 0);
     const totalAmount = Math.max(0, gross - opts.discount);
 
-    db.exec("BEGIN TRANSACTION");
-    try {
-      db.prepare(`
+    await db.transaction(async (tx) => {
+      await tx.prepare(`
         UPDATE budgets
         SET patient_id = ?,
             professional_id = ?,
@@ -123,13 +120,13 @@ export async function PATCH(
         budgetId
       );
 
-      db.prepare("DELETE FROM budget_items WHERE budget_id = ?").run(budgetId);
-      const insertItem = db.prepare(`
+      await tx.prepare("DELETE FROM budget_items WHERE budget_id = ?").run(budgetId);
+      const insertItem = tx.prepare(`
         INSERT INTO budget_items (budget_id, phase, description, tooth, quantity, unit_price, subtotal)
         VALUES (?, ?, ?, ?, ?, ?, ?)
       `);
       for (const it of cleanItems) {
-        insertItem.run(
+        await insertItem.run(
           budgetId,
           it.phase,
           it.description,
@@ -139,20 +136,16 @@ export async function PATCH(
           it.subtotal
         );
       }
-      db.exec("COMMIT");
-    } catch (err) {
-      db.exec("ROLLBACK");
-      throw err;
-    }
+    });
   } else {
-    db.prepare("UPDATE budgets SET status = ?, notes = ? WHERE id = ?").run(
+    await db.prepare("UPDATE budgets SET status = ?, notes = ? WHERE id = ?").run(
       String(body.status ?? existing.status),
       String(body.notes ?? existing.notes),
       budgetId
     );
   }
 
-  const updated = db
+  const updated = await db
     .prepare(`
       SELECT b.*, p.full_name as patient_name, p.phone as patient_phone, p.dni as patient_dni,
              pr.name as professional_name
@@ -162,7 +155,7 @@ export async function PATCH(
       WHERE b.id = ?
     `)
     .get(budgetId);
-  const items = db.prepare("SELECT * FROM budget_items WHERE budget_id = ?").all(budgetId);
+  const items = await db.prepare("SELECT * FROM budget_items WHERE budget_id = ?").all(budgetId);
 
   return Response.json({ budget: { ...updated, items } });
 }
@@ -174,7 +167,7 @@ export async function DELETE(
   const authError = await requireApiAuth();
   if (authError) return authError;
   const { id } = await ctx.params;
-  const db = getDb();
-  db.prepare("DELETE FROM budgets WHERE id = ?").run(Number(id));
+  const db = await getDb();
+  await db.prepare("DELETE FROM budgets WHERE id = ?").run(Number(id));
   return Response.json({ ok: true });
 }

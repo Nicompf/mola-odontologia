@@ -7,7 +7,7 @@ export async function GET(req: NextRequest) {
   await connection();
   const authError = await requireApiAuth();
   if (authError) return authError;
-  const db = getDb();
+  const db = await getDb();
 
   const today = todayISO();
   const date = req.nextUrl.searchParams.get("date")?.trim() || today;
@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
   const patientIdParam = req.nextUrl.searchParams.get("patient_id")?.trim();
 
   // 1. Caja Diaria
-  const dailyMovements = db
+  const dailyMovements = await db
     .prepare(`
       SELECT c.*, p.full_name as patient_name, i.name as insurance_name, pr.name as professional_name
       FROM cash_movements c
@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
     `)
     .all(date);
 
-  const dailyTotals = db
+  const dailyTotals = (await db
     .prepare(`
       SELECT
         COALESCE(SUM(CASE WHEN type = 'ingreso' THEN amount ELSE 0 END), 0) as ingresos,
@@ -35,9 +35,9 @@ export async function GET(req: NextRequest) {
       FROM cash_movements
       WHERE date = ?
     `)
-    .get(date) as { ingresos: number; egresos: number };
+    .get<{ ingresos: number; egresos: number }>(date)) ?? { ingresos: 0, egresos: 0 };
 
-  const dailyByMethod = db
+  const dailyByMethod = await db
     .prepare(`
       SELECT payment_method,
         COALESCE(SUM(CASE WHEN type = 'ingreso' THEN amount ELSE 0 END), 0) as ingresos,
@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
 
   // 2. Resultado del Mes & Flujo de Caja
   const monthLike = `${month}%`;
-  const monthTotals = db
+  const monthTotals = (await db
     .prepare(`
       SELECT
         COALESCE(SUM(CASE WHEN type = 'ingreso' THEN amount ELSE 0 END), 0) as ingresos,
@@ -62,14 +62,14 @@ export async function GET(req: NextRequest) {
       FROM cash_movements
       WHERE date LIKE ?
     `)
-    .get(monthLike) as {
-    ingresos: number;
-    egresos: number;
-    honorarios: number;
-    gastos_operativos: number;
-  };
+    .get<{
+      ingresos: number;
+      egresos: number;
+      honorarios: number;
+      gastos_operativos: number;
+    }>(monthLike)) ?? { ingresos: 0, egresos: 0, honorarios: 0, gastos_operativos: 0 };
 
-  const monthByMethod = db
+  const monthByMethod = await db
     .prepare(`
       SELECT payment_method,
         COALESCE(SUM(CASE WHEN type = 'ingreso' THEN amount ELSE 0 END), 0) as ingresos,
@@ -82,7 +82,7 @@ export async function GET(req: NextRequest) {
     `)
     .all(monthLike);
 
-  const expensesByCategory = db
+  const expensesByCategory = await db
     .prepare(`
       SELECT category, COALESCE(SUM(amount), 0) as total
       FROM cash_movements
@@ -92,7 +92,7 @@ export async function GET(req: NextRequest) {
     `)
     .all(monthLike);
 
-  const dailyFlowRaw = db
+  const dailyFlowRaw = await db
     .prepare(`
       SELECT date,
         COALESCE(SUM(CASE WHEN type = 'ingreso' THEN amount ELSE 0 END), 0) as ingresos,
@@ -102,7 +102,7 @@ export async function GET(req: NextRequest) {
       GROUP BY date
       ORDER BY date ASC
     `)
-    .all(monthLike) as { date: string; ingresos: number; egresos: number }[];
+    .all<{ date: string; ingresos: number; egresos: number }>(monthLike);
 
   let running = 0;
   const cashFlow = dailyFlowRaw.map((row) => {
@@ -118,42 +118,44 @@ export async function GET(req: NextRequest) {
   });
 
   // Honorarios por profesional en el mes
-  const professionals = db
+  const professionals = await db
     .prepare("SELECT id, name, specialty, fee_percent FROM professionals WHERE active = 1 ORDER BY id ASC")
-    .all() as { id: number; name: string; specialty: string; fee_percent: number }[];
+    .all<{ id: number; name: string; specialty: string; fee_percent: number }>();
 
-  const professionalFees = professionals.map((prof) => {
-    const prod = db
-      .prepare(`
-        SELECT COALESCE(SUM(amount), 0) as total
-        FROM cash_movements
-        WHERE date LIKE ? AND type = 'ingreso' AND professional_id = ?
-      `)
-      .get(monthLike, prof.id) as { total: number };
-    const paid = db
-      .prepare(`
-        SELECT COALESCE(SUM(amount), 0) as total
-        FROM cash_movements
-        WHERE date LIKE ? AND type = 'egreso' AND category = 'Honorarios profesionales' AND professional_id = ?
-      `)
-      .get(monthLike, prof.id) as { total: number };
+  const professionalFees = await Promise.all(
+    professionals.map(async (prof) => {
+      const prod = (await db
+        .prepare(`
+          SELECT COALESCE(SUM(amount), 0) as total
+          FROM cash_movements
+          WHERE date LIKE ? AND type = 'ingreso' AND professional_id = ?
+        `)
+        .get<{ total: number }>(monthLike, prof.id)) ?? { total: 0 };
+      const paid = (await db
+        .prepare(`
+          SELECT COALESCE(SUM(amount), 0) as total
+          FROM cash_movements
+          WHERE date LIKE ? AND type = 'egreso' AND category = 'Honorarios profesionales' AND professional_id = ?
+        `)
+        .get<{ total: number }>(monthLike, prof.id)) ?? { total: 0 };
 
-    const pct = Number(prof.fee_percent ?? 45);
-    const calculated = Math.round((prod.total * pct) / 100);
-    return {
-      id: prof.id,
-      name: prof.name,
-      specialty: prof.specialty,
-      fee_percent: pct,
-      produccion_mes: prod.total,
-      honorario_calculado: calculated,
-      honorario_pagado: paid.total,
-      pendiente_liquidar: Math.max(0, calculated - paid.total),
-    };
-  });
+      const pct = Number(prof.fee_percent ?? 45);
+      const calculated = Math.round((prod.total * pct) / 100);
+      return {
+        id: prof.id,
+        name: prof.name,
+        specialty: prof.specialty,
+        fee_percent: pct,
+        produccion_mes: prod.total,
+        honorario_calculado: calculated,
+        honorario_pagado: paid.total,
+        pendiente_liquidar: Math.max(0, calculated - paid.total),
+      };
+    })
+  );
 
   // 3. Seguimiento de Saldos Pendientes (Presupuestos + Cargos en Cta Cte)
-  const openBudgets = db
+  const openBudgets = await db
     .prepare(`
       SELECT b.id, b.patient_id, p.full_name as patient_name, p.phone as patient_phone,
              b.title, b.created_at as date, b.total_amount as total, b.paid_amount as paid,
@@ -164,9 +166,9 @@ export async function GET(req: NextRequest) {
         AND (b.total_amount - b.paid_amount) > 0
       ORDER BY b.id DESC
     `)
-    .all() as Record<string, unknown>[];
+    .all<Record<string, unknown>>();
 
-  const openCharges = db
+  const openCharges = await db
     .prepare(`
       SELECT pc.id, pc.patient_id, p.full_name as patient_name, p.phone as patient_phone,
              pc.description as title, pc.date, pc.amount as total, pc.paid_amount as paid,
@@ -176,7 +178,7 @@ export async function GET(req: NextRequest) {
       WHERE (pc.amount - pc.paid_amount) > 0
       ORDER BY pc.id DESC
     `)
-    .all() as Record<string, unknown>[];
+    .all<Record<string, unknown>>();
 
   const receivables = [
     ...openBudgets.map((b) => ({
@@ -192,14 +194,14 @@ export async function GET(req: NextRequest) {
   ];
 
   // 4. Cuenta Corriente por Paciente
-  const patients = db
+  const patients = await db
     .prepare(`
       SELECT p.id, p.full_name, p.phone, p.dni, i.name as insurance_name
       FROM patients p
       LEFT JOIN insurances i ON i.id = p.insurance_id
       ORDER BY p.full_name ASC
     `)
-    .all() as { id: number; full_name: string; phone: string; dni: string; insurance_name: string | null }[];
+    .all<{ id: number; full_name: string; phone: string; dni: string; insurance_name: string | null }>();
 
   const selectedPatientId = patientIdParam
     ? Number(patientIdParam)
@@ -207,52 +209,52 @@ export async function GET(req: NextRequest) {
 
   let ledger = null;
   if (selectedPatientId) {
-    const pBudgets = db
+    const pBudgets = await db
       .prepare(`
         SELECT id, title as description, substr(created_at, 1, 10) as date,
                total_amount as amount, paid_amount, status
         FROM budgets
         WHERE patient_id = ? AND status IN ('Aprobado', 'En curso', 'Finalizado')
       `)
-      .all(selectedPatientId) as {
-      id: number;
-      description: string;
-      date: string;
-      amount: number;
-      paid_amount: number;
-      status: string;
-    }[];
+      .all<{
+        id: number;
+        description: string;
+        date: string;
+        amount: number;
+        paid_amount: number;
+        status: string;
+      }>(selectedPatientId);
 
-    const pCharges = db
+    const pCharges = await db
       .prepare(`
         SELECT pc.id, pc.description, pc.date, pc.amount, pc.paid_amount, pr.name as professional_name
         FROM patient_charges pc
         LEFT JOIN professionals pr ON pr.id = pc.professional_id
         WHERE pc.patient_id = ?
       `)
-      .all(selectedPatientId) as {
-      id: number;
-      description: string;
-      date: string;
-      amount: number;
-      paid_amount: number;
-      professional_name: string | null;
-    }[];
+      .all<{
+        id: number;
+        description: string;
+        date: string;
+        amount: number;
+        paid_amount: number;
+        professional_name: string | null;
+      }>(selectedPatientId);
 
-    const pPayments = db
+    const pPayments = await db
       .prepare(`
         SELECT id, date, description, amount, payment_method, category
         FROM cash_movements
         WHERE patient_id = ? AND type = 'ingreso'
       `)
-      .all(selectedPatientId) as {
-      id: number;
-      date: string;
-      description: string;
-      amount: number;
-      payment_method: string;
-      category: string;
-    }[];
+      .all<{
+        id: number;
+        date: string;
+        description: string;
+        amount: number;
+        payment_method: string;
+        category: string;
+      }>(selectedPatientId);
 
     const entries = [
       ...pBudgets.map((b) => ({
@@ -299,7 +301,7 @@ export async function GET(req: NextRequest) {
   }
 
   // Todos los movimientos del mes para historial de gastos
-  const monthExpenses = db
+  const monthExpenses = await db
     .prepare(`
       SELECT c.*, pr.name as professional_name
       FROM cash_movements c
@@ -310,7 +312,7 @@ export async function GET(req: NextRequest) {
     .all(monthLike);
 
   // Gastos fijos configurados y su estado de pago en el mes
-  const fixedExpenses = db
+  const fixedExpenses = await db
     .prepare(`
       SELECT
         fe.id,
@@ -331,7 +333,7 @@ export async function GET(req: NextRequest) {
     `)
     .all(monthLike);
 
-  const fixedTotals = db
+  const fixedTotals = (await db
     .prepare(`
       SELECT COALESCE(SUM(amount), 0) as total
       FROM cash_movements
@@ -351,7 +353,7 @@ export async function GET(req: NextRequest) {
           )
         )
     `)
-    .get(monthLike) as { total: number };
+    .get<{ total: number }>(monthLike)) ?? { total: 0 };
 
   return Response.json({
     today,
@@ -394,7 +396,7 @@ export async function POST(req: NextRequest) {
   const authError = await requireApiAuth();
   if (authError) return authError;
   const body = await req.json();
-  const db = getDb();
+  const db = await getDb();
   const action = String(body.action ?? "");
 
   if (action === "add_charge") {
@@ -407,7 +409,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const res = db
+    const res = await db
       .prepare(`
         INSERT INTO patient_charges (patient_id, professional_id, date, description, amount, paid_amount)
         VALUES (?, ?, ?, ?, ?, 0)
@@ -426,44 +428,43 @@ export async function POST(req: NextRequest) {
     const chargeId = Number(body.charge_id);
     const payAmount = Number(body.amount ?? 0);
     const method = String(body.payment_method ?? "Efectivo");
-    const charge = db
+    const charge = await db
       .prepare(`
         SELECT pc.*, p.full_name as patient_name
         FROM patient_charges pc
         JOIN patients p ON p.id = pc.patient_id
         WHERE pc.id = ?
       `)
-      .get(chargeId) as
-      | {
-          id: number;
-          patient_id: number;
-          patient_name: string;
-          professional_id: number | null;
-          description: string;
-          amount: number;
-          paid_amount: number;
-        }
-      | undefined;
+      .get<{
+        id: number;
+        patient_id: number;
+        patient_name: string;
+        professional_id: number | null;
+        description: string;
+        amount: number;
+        paid_amount: number;
+      }>(chargeId);
 
     if (!charge || payAmount <= 0) {
       return Response.json({ error: "Cargo o monto inválido." }, { status: 400 });
     }
 
-    db.prepare("UPDATE patient_charges SET paid_amount = paid_amount + ? WHERE id = ?").run(
-      payAmount,
-      chargeId
-    );
-    db.prepare(`
-      INSERT INTO cash_movements (date, type, category, description, amount, payment_method, patient_id, professional_id)
-      VALUES (?, 'ingreso', 'Cobro cuenta corriente', ?, ?, ?, ?, ?)
-    `).run(
-      String(body.date ?? todayISO()),
-      `${charge.description} - ${charge.patient_name}`,
-      payAmount,
-      method,
-      charge.patient_id,
-      charge.professional_id
-    );
+    await db
+      .prepare("UPDATE patient_charges SET paid_amount = paid_amount + ? WHERE id = ?")
+      .run(payAmount, chargeId);
+    await db
+      .prepare(`
+        INSERT INTO cash_movements (date, type, category, description, amount, payment_method, patient_id, professional_id)
+        VALUES (?, 'ingreso', 'Cobro cuenta corriente', ?, ?, ?, ?, ?)
+      `)
+      .run(
+        String(body.date ?? todayISO()),
+        `${charge.description} - ${charge.patient_name}`,
+        payAmount,
+        method,
+        charge.patient_id,
+        charge.professional_id
+      );
     return Response.json({ ok: true });
   }
 
@@ -471,24 +472,26 @@ export async function POST(req: NextRequest) {
     const professionalId = Number(body.professional_id);
     const amount = Number(body.amount ?? 0);
     const method = String(body.payment_method ?? "Transferencia");
-    const prof = db
+    const prof = await db
       .prepare("SELECT id, name FROM professionals WHERE id = ?")
-      .get(professionalId) as { id: number; name: string } | undefined;
+      .get<{ id: number; name: string }>(professionalId);
 
     if (!prof || amount <= 0) {
       return Response.json({ error: "Profesional o monto inválido." }, { status: 400 });
     }
 
-    db.prepare(`
-      INSERT INTO cash_movements (date, type, category, description, amount, payment_method, professional_id)
-      VALUES (?, 'egreso', 'Honorarios profesionales', ?, ?, ?, ?)
-    `).run(
-      String(body.date ?? todayISO()),
-      String(body.description ?? `Liquidación honorarios - ${prof.name}`).trim(),
-      amount,
-      method,
-      prof.id
-    );
+    await db
+      .prepare(`
+        INSERT INTO cash_movements (date, type, category, description, amount, payment_method, professional_id)
+        VALUES (?, 'egreso', 'Honorarios profesionales', ?, ?, ?, ?)
+      `)
+      .run(
+        String(body.date ?? todayISO()),
+        String(body.description ?? `Liquidación honorarios - ${prof.name}`).trim(),
+        amount,
+        method,
+        prof.id
+      );
     return Response.json({ ok: true }, { status: 201 });
   }
 
@@ -500,7 +503,7 @@ export async function POST(req: NextRequest) {
     if (!name) {
       return Response.json({ error: "Ingresá el nombre del gasto fijo." }, { status: 400 });
     }
-    const res = db
+    const res = await db
       .prepare(
         "INSERT INTO fixed_expenses (name, category, default_amount, due_day, active) VALUES (?, ?, ?, ?, 1)"
       )
@@ -514,10 +517,9 @@ export async function POST(req: NextRequest) {
     if (!fixedExpenseId || !Number.isFinite(defaultAmount)) {
       return Response.json({ error: "Gasto fijo o monto inválido." }, { status: 400 });
     }
-    db.prepare("UPDATE fixed_expenses SET default_amount = ? WHERE id = ? AND active = 1").run(
-      defaultAmount,
-      fixedExpenseId
-    );
+    await db
+      .prepare("UPDATE fixed_expenses SET default_amount = ? WHERE id = ? AND active = 1")
+      .run(defaultAmount, fixedExpenseId);
     return Response.json({ ok: true });
   }
 
@@ -525,11 +527,9 @@ export async function POST(req: NextRequest) {
     const fixedExpenseId = Number(body.fixed_expense_id);
     const amount = Number(body.amount ?? 0);
     const method = String(body.payment_method ?? "Transferencia").trim();
-    const fixed = db
+    const fixed = await db
       .prepare("SELECT id, name, category, default_amount FROM fixed_expenses WHERE id = ? AND active = 1")
-      .get(fixedExpenseId) as
-      | { id: number; name: string; category: string; default_amount: number }
-      | undefined;
+      .get<{ id: number; name: string; category: string; default_amount: number }>(fixedExpenseId);
 
     if (!fixed || amount <= 0) {
       return Response.json({ error: "Gasto fijo o monto inválido." }, { status: 400 });
@@ -538,13 +538,15 @@ export async function POST(req: NextRequest) {
     const payDate = String(body.date ?? todayISO());
     const description = String(body.description ?? `${fixed.name} (${payDate.slice(0, 7)})`).trim();
 
-    db.prepare(`
-      INSERT INTO cash_movements (date, type, category, description, amount, payment_method, fixed_expense_id)
-      VALUES (?, 'egreso', ?, ?, ?, ?, ?)
-    `).run(payDate, fixed.category || fixed.name, description, amount, method, fixed.id);
+    await db
+      .prepare(`
+        INSERT INTO cash_movements (date, type, category, description, amount, payment_method, fixed_expense_id)
+        VALUES (?, 'egreso', ?, ?, ?, ?, ?)
+      `)
+      .run(payDate, fixed.category || fixed.name, description, amount, method, fixed.id);
 
     if (fixed.default_amount === 0 || body.update_default) {
-      db.prepare("UPDATE fixed_expenses SET default_amount = ? WHERE id = ?").run(amount, fixed.id);
+      await db.prepare("UPDATE fixed_expenses SET default_amount = ? WHERE id = ?").run(amount, fixed.id);
     }
     return Response.json({ ok: true }, { status: 201 });
   }
@@ -554,7 +556,7 @@ export async function POST(req: NextRequest) {
     if (!fixedExpenseId) {
       return Response.json({ error: "Gasto fijo inválido." }, { status: 400 });
     }
-    db.prepare("UPDATE fixed_expenses SET active = 0 WHERE id = ?").run(fixedExpenseId);
+    await db.prepare("UPDATE fixed_expenses SET active = 0 WHERE id = ?").run(fixedExpenseId);
     return Response.json({ ok: true });
   }
 
@@ -563,19 +565,20 @@ export async function POST(req: NextRequest) {
     const itemId = Number(body.id);
     const nowSql = new Date().toISOString().slice(0, 16).replace("T", " ");
     if (kind === "charge") {
-      db.prepare("UPDATE patient_charges SET last_notice_at = ? WHERE id = ?").run(nowSql, itemId);
+      await db.prepare("UPDATE patient_charges SET last_notice_at = ? WHERE id = ?").run(nowSql, itemId);
     } else {
-      db.prepare("UPDATE budgets SET last_collection_notice_at = ? WHERE id = ?").run(
-        nowSql,
-        itemId
-      );
+      await db
+        .prepare("UPDATE budgets SET last_collection_notice_at = ? WHERE id = ?")
+        .run(nowSql, itemId);
     }
 
     if (body.patient_name && body.phone && body.message) {
-      db.prepare(`
-        INSERT INTO whatsapp_logs (patient_name, phone, template_name, message)
-        VALUES (?, ?, 'Aviso de Cobranza', ?)
-      `).run(String(body.patient_name), String(body.phone), String(body.message));
+      await db
+        .prepare(`
+          INSERT INTO whatsapp_logs (patient_name, phone, template_name, message)
+          VALUES (?, ?, 'Aviso de Cobranza', ?)
+        `)
+        .run(String(body.patient_name), String(body.phone), String(body.message));
     }
     return Response.json({ ok: true });
   }

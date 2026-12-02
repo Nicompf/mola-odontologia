@@ -7,25 +7,25 @@ export async function GET() {
   await connection();
   const authError = await requireApiAuth();
   if (authError) return authError;
-  const db = getDb();
+  const db = await getDb();
   const today = todayISO();
 
-  const settings = db.prepare("SELECT * FROM settings WHERE id = 1").get();
-  const professionals = db
+  const settings = await db.prepare("SELECT * FROM settings WHERE id = 1").get();
+  const professionals = await db
     .prepare("SELECT * FROM professionals WHERE active = 1 ORDER BY id ASC")
     .all();
-  const insurances = db
+  const insurances = await db
     .prepare("SELECT * FROM insurances WHERE active = 1 ORDER BY id ASC")
     .all();
-  const templates = db.prepare("SELECT * FROM whatsapp_templates ORDER BY id ASC").all();
+  const templates = await db.prepare("SELECT * FROM whatsapp_templates ORDER BY id ASC").all();
 
-  const apptsToday = db
+  const apptsToday = (await db
     .prepare("SELECT COUNT(*) as cnt FROM appointments WHERE date = ? AND status != 'Cancelado'")
-    .get(today) as { cnt: number };
-  const pendingOnline = db
+    .get<{ cnt: number }>(today)) ?? { cnt: 0 };
+  const pendingOnline = (await db
     .prepare("SELECT COUNT(*) as cnt FROM appointments WHERE status = 'Pendiente'")
-    .get() as { cnt: number };
-  const cashToday = db
+    .get<{ cnt: number }>()) ?? { cnt: 0 };
+  const cashToday = (await db
     .prepare(`
       SELECT
         COALESCE(SUM(CASE WHEN type = 'ingreso' THEN amount ELSE 0 END), 0) as ingresos,
@@ -33,8 +33,8 @@ export async function GET() {
       FROM cash_movements
       WHERE date = ?
     `)
-    .get(today) as { ingresos: number; egresos: number };
-  const receivables = db
+    .get<{ ingresos: number; egresos: number }>(today)) ?? { ingresos: 0, egresos: 0 };
+  const receivables = (await db
     .prepare(`
       SELECT
         COALESCE((
@@ -48,15 +48,15 @@ export async function GET() {
           FROM patient_charges
         ), 0) as pending
     `)
-    .get() as { pending: number };
-  const pendingClaims = db
+    .get<{ pending: number }>()) ?? { pending: 0 };
+  const pendingClaims = (await db
     .prepare(`
       SELECT COALESCE(SUM(amount), 0) as total
       FROM insurance_claims
       WHERE status != 'Cobrada'
     `)
-    .get() as { total: number };
-  const patientsCount = db.prepare("SELECT COUNT(*) as cnt FROM patients").get() as { cnt: number };
+    .get<{ total: number }>()) ?? { total: 0 };
+  const patientsCount = (await db.prepare("SELECT COUNT(*) as cnt FROM patients").get<{ cnt: number }>()) ?? { cnt: 0 };
 
   return Response.json({
     today,

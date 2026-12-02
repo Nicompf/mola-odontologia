@@ -10,10 +10,10 @@ import {
 
 async function DynamicLanding() {
   await connection();
-  const db = getDb();
+  const db = await getDb();
   const today = todayISO();
-  const settingsRaw = db.prepare("SELECT * FROM settings WHERE id = 1").get();
-  const professionalsRaw = db
+  const settingsRaw = await db.prepare("SELECT * FROM settings WHERE id = 1").get();
+  const professionalsRaw = await db
     .prepare("SELECT id, name, specialty, license_number, bio FROM professionals WHERE active = 1 ORDER BY id ASC")
     .all();
 

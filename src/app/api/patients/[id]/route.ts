@@ -11,9 +11,9 @@ export async function GET(
   if (authError) return authError;
   const { id } = await ctx.params;
   const patientId = Number(id);
-  const db = getDb();
+  const db = await getDb();
 
-  const patient = db
+  const patient = await db
     .prepare(`
       SELECT p.*, i.name as insurance_name
       FROM patients p
@@ -26,13 +26,13 @@ export async function GET(
     return Response.json({ error: "Paciente no encontrado." }, { status: 404 });
   }
 
-  const clinicalNotes = db
+  const clinicalNotes = await db
     .prepare("SELECT * FROM clinical_notes WHERE patient_id = ? ORDER BY id DESC")
     .all(patientId);
-  const appointments = db
+  const appointments = await db
     .prepare("SELECT * FROM appointments WHERE patient_id = ? ORDER BY date DESC, time DESC")
     .all(patientId);
-  const budgets = db
+  const budgets = await db
     .prepare("SELECT * FROM budgets WHERE patient_id = ? ORDER BY id DESC")
     .all(patientId);
 
@@ -48,14 +48,26 @@ export async function PATCH(
   const { id } = await ctx.params;
   const patientId = Number(id);
   const body = await req.json();
-  const db = getDb();
+  const db = await getDb();
 
-  const existing = db.prepare("SELECT * FROM patients WHERE id = ?").get(patientId);
+  const existing = await db
+    .prepare("SELECT * FROM patients WHERE id = ?")
+    .get<{
+      full_name: string;
+      dni: string;
+      phone: string;
+      email: string;
+      birth_date: string;
+      insurance_id: number | null;
+      affiliate_number: string;
+      allergies: string;
+      notes: string;
+    }>(patientId);
   if (!existing) {
     return Response.json({ error: "Paciente no encontrado." }, { status: 404 });
   }
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE patients SET
       full_name = ?,
       dni = ?,
@@ -84,7 +96,7 @@ export async function PATCH(
     patientId
   );
 
-  const patient = db
+  const patient = await db
     .prepare(`
       SELECT p.*, i.name as insurance_name
       FROM patients p
@@ -111,8 +123,8 @@ export async function POST(
     return Response.json({ error: "El procedimiento es obligatorio." }, { status: 400 });
   }
 
-  const db = getDb();
-  const res = db
+  const db = await getDb();
+  const res = await db
     .prepare(`
       INSERT INTO clinical_notes (patient_id, professional_name, tooth, procedure_name, notes)
       VALUES (?, ?, ?, ?, ?)
@@ -125,7 +137,7 @@ export async function POST(
       String(body.notes ?? "").trim()
     );
 
-  const note = db
+  const note = await db
     .prepare("SELECT * FROM clinical_notes WHERE id = ?")
     .get(Number(res.lastInsertRowid));
 
@@ -139,7 +151,7 @@ export async function DELETE(
   const authError = await requireApiAuth();
   if (authError) return authError;
   const { id } = await ctx.params;
-  const db = getDb();
-  db.prepare("DELETE FROM patients WHERE id = ?").run(Number(id));
+  const db = await getDb();
+  await db.prepare("DELETE FROM patients WHERE id = ?").run(Number(id));
   return Response.json({ ok: true });
 }

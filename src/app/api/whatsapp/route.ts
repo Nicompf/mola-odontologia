@@ -6,12 +6,12 @@ export async function GET() {
   await connection();
   const authError = await requireApiAuth();
   if (authError) return authError;
-  const db = getDb();
+  const db = await getDb();
 
-  const settings = db.prepare("SELECT * FROM settings WHERE id = 1").get();
-  const templates = db.prepare("SELECT * FROM whatsapp_templates ORDER BY id ASC").all();
-  const logs = db.prepare("SELECT * FROM whatsapp_logs ORDER BY id DESC LIMIT 40").all();
-  const upcomingAppointments = db
+  const settings = await db.prepare("SELECT * FROM settings WHERE id = 1").get();
+  const templates = await db.prepare("SELECT * FROM whatsapp_templates ORDER BY id ASC").all();
+  const logs = await db.prepare("SELECT * FROM whatsapp_logs ORDER BY id DESC LIMIT 40").all();
+  const upcomingAppointments = await db
     .prepare(`
       SELECT * FROM appointments
       WHERE status IN ('Pendiente', 'Confirmado')
@@ -27,21 +27,21 @@ export async function PUT(req: NextRequest) {
   const authError = await requireApiAuth();
   if (authError) return authError;
   const body = await req.json();
-  const db = getDb();
+  const db = await getDb();
 
   if (body.kind === "template") {
     const id = Number(body.id);
-    db.prepare("UPDATE whatsapp_templates SET name = ?, message = ? WHERE id = ?").run(
+    await db.prepare("UPDATE whatsapp_templates SET name = ?, message = ? WHERE id = ?").run(
       String(body.name ?? "").trim(),
       String(body.message ?? "").trim(),
       id
     );
-    const template = db.prepare("SELECT * FROM whatsapp_templates WHERE id = ?").get(id);
+    const template = await db.prepare("SELECT * FROM whatsapp_templates WHERE id = ?").get(id);
     return Response.json({ template });
   }
 
-  const current = db.prepare("SELECT * FROM settings WHERE id = 1").get() as Record<string, string>;
-  db.prepare(`
+  const current = (await db.prepare("SELECT * FROM settings WHERE id = 1").get<Record<string, string>>()) ?? {};
+  await db.prepare(`
     UPDATE settings SET
       clinic_name = ?,
       tagline = ?,
@@ -75,7 +75,7 @@ export async function PUT(req: NextRequest) {
     String(body.hero_subtitle ?? current.hero_subtitle).trim()
   );
 
-  const settings = db.prepare("SELECT * FROM settings WHERE id = 1").get();
+  const settings = await db.prepare("SELECT * FROM settings WHERE id = 1").get();
   return Response.json({ settings });
 }
 
@@ -83,9 +83,9 @@ export async function POST(req: NextRequest) {
   const authError = await requireApiAuth();
   if (authError) return authError;
   const body = await req.json();
-  const db = getDb();
+  const db = await getDb();
 
-  const res = db
+  const res = await db
     .prepare(`
       INSERT INTO whatsapp_logs (patient_name, phone, template_name, message)
       VALUES (?, ?, ?, ?)
@@ -98,12 +98,12 @@ export async function POST(req: NextRequest) {
     );
 
   if (body.appointment_id) {
-    db.prepare(
-      "UPDATE appointments SET reminder_sent_at = datetime('now', 'localtime') WHERE id = ?"
-    ).run(Number(body.appointment_id));
+    await db
+      .prepare("UPDATE appointments SET reminder_sent_at = datetime('now', 'localtime') WHERE id = ?")
+      .run(Number(body.appointment_id));
   }
 
-  const log = db
+  const log = await db
     .prepare("SELECT * FROM whatsapp_logs WHERE id = ?")
     .get(Number(res.lastInsertRowid));
   return Response.json({ log }, { status: 201 });

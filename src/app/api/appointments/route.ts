@@ -6,12 +6,12 @@ export async function GET(req: NextRequest) {
   await connection();
   const authError = await requireApiAuth();
   if (authError) return authError;
-  const db = getDb();
+  const db = await getDb();
   const date = req.nextUrl.searchParams.get("date")?.trim();
   const status = req.nextUrl.searchParams.get("status")?.trim();
 
   const clauses: string[] = [];
-  const params: unknown[] = [];
+  const params: (string | number)[] = [];
 
   if (date) {
     clauses.push("date = ?");
@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
   }
 
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-  const appointments = db
+  const appointments = await db
     .prepare(`SELECT * FROM appointments ${where} ORDER BY date ASC, time ASC`)
     .all(...params);
 
@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const db = getDb();
+  const db = await getDb();
   let patientId = session && body.patient_id ? Number(body.patient_id) : null;
   const insuranceName =
     coverageType === "Particular"
@@ -79,26 +79,26 @@ export async function POST(req: NextRequest) {
   if (!patientId) {
     const cleanDigits = patientPhone.replace(/\D/g, "");
     const existing = cleanDigits
-      ? (db
+      ? await db
           .prepare("SELECT id FROM patients WHERE REPLACE(REPLACE(phone, '-', ''), ' ', '') LIKE ?")
-          .get(`%${cleanDigits.slice(-8)}%`) as { id: number } | undefined)
+          .get<{ id: number }>(`%${cleanDigits.slice(-8)}%`)
       : undefined;
 
     if (existing) {
       patientId = existing.id;
       if (dni) {
-        db.prepare("UPDATE patients SET dni = ? WHERE id = ? AND dni = ''").run(dni, existing.id);
+        await db.prepare("UPDATE patients SET dni = ? WHERE id = ? AND dni = ''").run(dni, existing.id);
       }
       if (affiliateNumber) {
-        db.prepare(
-          "UPDATE patients SET affiliate_number = ? WHERE id = ? AND affiliate_number = ''"
-        ).run(affiliateNumber, existing.id);
+        await db
+          .prepare("UPDATE patients SET affiliate_number = ? WHERE id = ? AND affiliate_number = ''")
+          .run(affiliateNumber, existing.id);
       }
     } else {
-      const ins = db
+      const ins = await db
         .prepare("SELECT id FROM insurances WHERE LOWER(name) LIKE ? LIMIT 1")
-        .get(`%${insuranceName.toLowerCase()}%`) as { id: number } | undefined;
-      const inserted = db
+        .get<{ id: number }>(`%${insuranceName.toLowerCase()}%`);
+      const inserted = await db
         .prepare(
           "INSERT INTO patients (full_name, dni, phone, insurance_id, affiliate_number, notes) VALUES (?, ?, ?, ?, ?, ?)"
         )
@@ -117,21 +117,21 @@ export async function POST(req: NextRequest) {
   let professionalId = body.professional_id ? Number(body.professional_id) : null;
   let professionalName = String(body.professional_name ?? "").trim();
   if (professionalId && !professionalName) {
-    const prof = db
+    const prof = await db
       .prepare("SELECT name FROM professionals WHERE id = ?")
-      .get(professionalId) as { name: string } | undefined;
+      .get<{ name: string }>(professionalId);
     professionalName = prof?.name ?? "";
   } else if (!professionalId && !professionalName) {
-    const firstProf = db
+    const firstProf = await db
       .prepare("SELECT id, name FROM professionals WHERE active = 1 ORDER BY id ASC LIMIT 1")
-      .get() as { id: number; name: string } | undefined;
+      .get<{ id: number; name: string }>();
     if (firstProf) {
       professionalId = firstProf.id;
       professionalName = firstProf.name;
     }
   }
 
-  const res = db
+  const res = await db
     .prepare(`
       INSERT INTO appointments (
         patient_id, patient_name, patient_phone, professional_id, professional_name,
@@ -155,7 +155,7 @@ export async function POST(req: NextRequest) {
       String(body.notes ?? "").trim()
     );
 
-  const appointment = db
+  const appointment = await db
     .prepare("SELECT * FROM appointments WHERE id = ?")
     .get(Number(res.lastInsertRowid));
 

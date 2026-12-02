@@ -6,12 +6,12 @@ export async function GET(req: NextRequest) {
   await connection();
   const authError = await requireApiAuth();
   if (authError) return authError;
-  const db = getDb();
+  const db = await getDb();
   const q = req.nextUrl.searchParams.get("q")?.trim() ?? "";
 
   if (q) {
     const like = `%${q}%`;
-    const rows = db
+    const rows = await db
       .prepare(`
         SELECT p.*, i.name as insurance_name
         FROM patients p
@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
     return Response.json({ patients: rows });
   }
 
-  const rows = db
+  const rows = await db
     .prepare(`
       SELECT p.*, i.name as insurance_name
       FROM patients p
@@ -46,8 +46,8 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: "Nombre y teléfono son obligatorios." }, { status: 400 });
   }
 
-  const db = getDb();
-  const res = db
+  const db = await getDb();
+  const res = await db
     .prepare(`
       INSERT INTO patients (
         full_name, dni, phone, email, birth_date, insurance_id, affiliate_number, allergies, notes
@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
       String(body.notes ?? "").trim()
     );
 
-  const patient = db
+  const patient = await db
     .prepare(`
       SELECT p.*, i.name as insurance_name
       FROM patients p

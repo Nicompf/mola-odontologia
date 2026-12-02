@@ -7,9 +7,9 @@ export async function GET() {
   await connection();
   const authError = await requireApiAuth();
   if (authError) return authError;
-  const db = getDb();
+  const db = await getDb();
 
-  const budgets = db
+  const budgets = await db
     .prepare(`
       SELECT b.*, p.full_name as patient_name, p.phone as patient_phone, p.dni as patient_dni,
              pr.name as professional_name
@@ -20,7 +20,7 @@ export async function GET() {
     `)
     .all();
 
-  const items = db.prepare("SELECT * FROM budget_items ORDER BY id ASC").all() as {
+  const items = await db.prepare("SELECT * FROM budget_items ORDER BY id ASC").all<{
     id: number;
     budget_id: number;
     phase: string;
@@ -29,7 +29,7 @@ export async function GET() {
     quantity: number;
     unit_price: number;
     subtotal: number;
-  }[];
+  }>();
 
   const byBudget = new Map<number, typeof items>();
   for (const item of items) {
@@ -65,52 +65,55 @@ export async function POST(req: NextRequest) {
   const gross = cleanItems.reduce((acc, it) => acc + it.subtotal, 0);
   const totalAmount = Math.max(0, gross - opts.discount);
 
-  const db = getDb();
-  const res = db
-    .prepare(`
-      INSERT INTO budgets (
-        patient_id, professional_id, title, insurance_name, discount_amount,
-        total_amount, paid_amount, status, notes, valid_until,
-        validity_days, cash_discount_percent, cash_payment_note,
-        credit_installments, per_procedure_note, estimated_duration
-      ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `)
-    .run(
-      patientId,
-      body.professional_id ? Number(body.professional_id) : null,
-      title,
-      String(body.insurance_name ?? "Particular").trim() || "Particular",
-      opts.discount,
-      totalAmount,
-      String(body.status ?? "Enviado"),
-      String(body.notes ?? "").trim(),
-      String(body.valid_until ?? "").trim(),
-      opts.validityDays,
-      opts.cashDiscountPercent,
-      opts.cashPaymentNote,
-      opts.creditInstallments,
-      opts.perProcedureNote,
-      opts.estimatedDuration
-    );
+  const db = await getDb();
+  const budgetId = await db.transaction(async (tx) => {
+    const res = await tx
+      .prepare(`
+        INSERT INTO budgets (
+          patient_id, professional_id, title, insurance_name, discount_amount,
+          total_amount, paid_amount, status, notes, valid_until,
+          validity_days, cash_discount_percent, cash_payment_note,
+          credit_installments, per_procedure_note, estimated_duration
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      .run(
+        patientId,
+        body.professional_id ? Number(body.professional_id) : null,
+        title,
+        String(body.insurance_name ?? "Particular").trim() || "Particular",
+        opts.discount,
+        totalAmount,
+        String(body.status ?? "Enviado"),
+        String(body.notes ?? "").trim(),
+        String(body.valid_until ?? "").trim(),
+        opts.validityDays,
+        opts.cashDiscountPercent,
+        opts.cashPaymentNote,
+        opts.creditInstallments,
+        opts.perProcedureNote,
+        opts.estimatedDuration
+      );
 
-  const budgetId = Number(res.lastInsertRowid);
-  const insertItem = db.prepare(`
-    INSERT INTO budget_items (budget_id, phase, description, tooth, quantity, unit_price, subtotal)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const it of cleanItems) {
-    insertItem.run(
-      budgetId,
-      it.phase,
-      it.description,
-      it.tooth,
-      it.quantity,
-      it.unit_price,
-      it.subtotal
-    );
-  }
+    const newId = Number(res.lastInsertRowid);
+    const insertItem = tx.prepare(`
+      INSERT INTO budget_items (budget_id, phase, description, tooth, quantity, unit_price, subtotal)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const it of cleanItems) {
+      await insertItem.run(
+        newId,
+        it.phase,
+        it.description,
+        it.tooth,
+        it.quantity,
+        it.unit_price,
+        it.subtotal
+      );
+    }
+    return newId;
+  });
 
-  const budget = db
+  const budget = await db
     .prepare(`
       SELECT b.*, p.full_name as patient_name, p.phone as patient_phone, p.dni as patient_dni,
              pr.name as professional_name
@@ -120,7 +123,7 @@ export async function POST(req: NextRequest) {
       WHERE b.id = ?
     `)
     .get(budgetId);
-  const savedItems = db.prepare("SELECT * FROM budget_items WHERE budget_id = ?").all(budgetId);
+  const savedItems = await db.prepare("SELECT * FROM budget_items WHERE budget_id = ?").all(budgetId);
 
   return Response.json({ budget: { ...budget, items: savedItems } }, { status: 201 });
 }

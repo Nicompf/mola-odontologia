@@ -7,13 +7,13 @@ export async function GET(req: NextRequest) {
   await connection();
   const authError = await requireApiAuth();
   if (authError) return authError;
-  const db = getDb();
+  const db = await getDb();
   const dateFilter = req.nextUrl.searchParams.get("date")?.trim();
 
   const where = dateFilter ? "WHERE c.date = ?" : "";
   const params = dateFilter ? [dateFilter] : [];
 
-  const movements = db
+  const movements = await db
     .prepare(`
       SELECT c.*, p.full_name as patient_name, i.name as insurance_name
       FROM cash_movements c
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
     `)
     .all(...params);
 
-  const totals = db
+  const totals = (await db
     .prepare(`
       SELECT
         COALESCE(SUM(CASE WHEN type = 'ingreso' THEN amount ELSE 0 END), 0) as ingresos,
@@ -32,9 +32,9 @@ export async function GET(req: NextRequest) {
       FROM cash_movements c
       ${where}
     `)
-    .get(...params) as { ingresos: number; egresos: number };
+    .get<{ ingresos: number; egresos: number }>(...params)) ?? { ingresos: 0, egresos: 0 };
 
-  const byMethod = db
+  const byMethod = await db
     .prepare(`
       SELECT payment_method,
         COALESCE(SUM(CASE WHEN type = 'ingreso' THEN amount ELSE -amount END), 0) as net
@@ -73,8 +73,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const db = getDb();
-  const res = db
+  const db = await getDb();
+  const res = await db
     .prepare(`
       INSERT INTO cash_movements (
         date, type, category, description, amount, payment_method, patient_id, budget_id, insurance_id, professional_id
@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
       body.professional_id ? Number(body.professional_id) : null
     );
 
-  const movement = db
+  const movement = await db
     .prepare(`
       SELECT c.*, p.full_name as patient_name, i.name as insurance_name
       FROM cash_movements c
