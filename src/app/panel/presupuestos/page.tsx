@@ -9,6 +9,7 @@ import {
   Plus,
   Printer,
   RotateCcw,
+  Search,
   Trash2,
   X,
 } from "lucide-react";
@@ -35,7 +36,15 @@ import {
 } from "@/lib/budget-pdf";
 
 interface Budget extends BudgetPdfData {
+  patient_dni?: string;
   payments?: BudgetPaymentRecord[];
+}
+
+function normalizeSearchText(value: string | null | undefined): string {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
 }
 
 interface DraftBudgetItem {
@@ -94,6 +103,7 @@ export default function PresupuestosPage() {
   const [revertBudget, setRevertBudget] = useState<Budget | null>(null);
   const [revertingKey, setRevertingKey] = useState<number | "all" | null>(null);
   const [printBudget, setPrintBudget] = useState<Budget | null>(null);
+  const [search, setSearch] = useState("");
 
   // Nuevo presupuesto
   const [patientId, setPatientId] = useState("");
@@ -393,6 +403,27 @@ export default function PresupuestosPage() {
     }, 150);
   }
 
+  const searchTerms = normalizeSearchText(search).trim().split(/\s+/).filter(Boolean);
+  const filteredBudgets =
+    searchTerms.length === 0
+      ? budgets
+      : budgets.filter((b) => {
+          const haystack = normalizeSearchText(
+            [
+              b.patient_name,
+              b.patient_dni,
+              b.patient_phone,
+              b.title,
+              b.insurance_name,
+              b.professional_name,
+              b.status,
+              formatDateAR(b.created_at),
+              b.items.map((it) => `${it.phase ?? ""} ${it.description}`).join(" "),
+            ].join(" ")
+          );
+          return searchTerms.every((term) => haystack.includes(term));
+        });
+
   return (
     <PanelShell
       title="Presupuestos Odontológicos"
@@ -407,14 +438,54 @@ export default function PresupuestosPage() {
         </button>
       }
     >
-      {/* Lista de Presupuestos */}
+      {/* Buscador y Lista de Presupuestos */}
       <div className="no-print space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="relative flex-1 min-w-[260px] max-w-xl">
+            <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar por paciente, DNI, teléfono, título, tratamiento o fecha..."
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-9 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                title="Limpiar búsqueda"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          {budgets.length > 0 && (
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              {search.trim()
+                ? `Mostrando ${filteredBudgets.length} de ${budgets.length} presupuestos`
+                : `${budgets.length} ${budgets.length === 1 ? "presupuesto" : "presupuestos"}`}
+            </span>
+          )}
+        </div>
+
         {budgets.length === 0 ? (
           <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-10 text-center text-sm text-slate-500 dark:text-slate-400">
             No hay presupuestos cargados todavía.
           </div>
+        ) : filteredBudgets.length === 0 ? (
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-10 text-center text-sm text-slate-500 dark:text-slate-400 space-y-2">
+            <p>No se encontraron presupuestos para &ldquo;{search.trim()}&rdquo;.</p>
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+            >
+              Ver todos los presupuestos
+            </button>
+          </div>
         ) : (
-          budgets.map((b) => {
+          filteredBudgets.map((b) => {
             const balance = Math.max(0, b.total_amount - b.paid_amount);
             return (
               <div
