@@ -13,10 +13,23 @@ export async function DELETE(
   const movementId = Number(id);
   const db = await getDb();
 
+  let revertedReceivable = false;
+
   await db.transaction(async (tx) => {
     const movement = await tx
-      .prepare("SELECT id, type, amount, budget_id FROM cash_movements WHERE id = ?")
-      .get<{ id: number; type: string; amount: number; budget_id: number | null }>(movementId);
+      .prepare(
+        "SELECT id, type, category, description, amount, patient_id, budget_id, charge_id FROM cash_movements WHERE id = ?"
+      )
+      .get<{
+        id: number;
+        type: string;
+        category: string;
+        description: string;
+        amount: number;
+        patient_id: number | null;
+        budget_id: number | null;
+        charge_id: number | null;
+      }>(movementId);
 
     await tx.prepare("DELETE FROM cash_movements WHERE id = ?").run(movementId);
 
@@ -36,9 +49,39 @@ export async function DELETE(
         await tx
           .prepare("UPDATE budgets SET paid_amount = ?, status = ? WHERE id = ?")
           .run(newPaid, nextStatus, budget.id);
+        revertedReceivable = true;
+      }
+    } else if (movement?.charge_id && movement.type === "ingreso") {
+      const charge = await tx
+        .prepare("SELECT id, paid_amount FROM patient_charges WHERE id = ?")
+        .get<{ id: number; paid_amount: number }>(movement.charge_id);
+      if (charge) {
+        const newPaid = Math.max(0, Number(charge.paid_amount) - Number(movement.amount));
+        await tx
+          .prepare("UPDATE patient_charges SET paid_amount = ? WHERE id = ?")
+          .run(newPaid, charge.id);
+        revertedReceivable = true;
+      }
+    } else if (
+      movement &&
+      movement.type === "ingreso" &&
+      movement.category === "Cobro cuenta corriente" &&
+      movement.patient_id
+    ) {
+      // Fallback para cobros de cuenta corriente previos a charge_id
+      const charges = await tx
+        .prepare("SELECT id, description, paid_amount FROM patient_charges WHERE patient_id = ? AND paid_amount > 0 ORDER BY id DESC")
+        .all<{ id: number; description: string; paid_amount: number }>(movement.patient_id);
+      const matched = charges.find((c) => movement.description.startsWith(c.description)) ?? charges[0];
+      if (matched) {
+        const newPaid = Math.max(0, Number(matched.paid_amount) - Number(movement.amount));
+        await tx
+          .prepare("UPDATE patient_charges SET paid_amount = ? WHERE id = ?")
+          .run(newPaid, matched.id);
+        revertedReceivable = true;
       }
     }
   });
 
-  return Response.json({ ok: true });
+  return Response.json({ ok: true, revertedReceivable });
 }

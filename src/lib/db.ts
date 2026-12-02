@@ -164,6 +164,7 @@ const SCHEMA_TABLES_SQL = `
     payment_method TEXT NOT NULL,
     patient_id INTEGER REFERENCES patients(id) ON DELETE SET NULL,
     budget_id INTEGER REFERENCES budgets(id) ON DELETE SET NULL,
+    charge_id INTEGER REFERENCES patient_charges(id) ON DELETE SET NULL,
     insurance_id INTEGER REFERENCES insurances(id) ON DELETE SET NULL,
     professional_id INTEGER REFERENCES professionals(id) ON DELETE SET NULL,
     fixed_expense_id INTEGER REFERENCES fixed_expenses(id) ON DELETE SET NULL,
@@ -669,6 +670,12 @@ async function migrateSchema(db: AsyncDb) {
     "cash_movements",
     "fixed_expense_id",
     "INTEGER REFERENCES fixed_expenses(id) ON DELETE SET NULL"
+  );
+  await ensureColumn(
+    db,
+    "cash_movements",
+    "charge_id",
+    "INTEGER REFERENCES patient_charges(id) ON DELETE SET NULL"
   );
   await ensureColumn(db, "insurance_claims", "observation_reason", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, "insurance_claims", "presented_at", "TEXT NOT NULL DEFAULT ''");

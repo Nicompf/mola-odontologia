@@ -546,22 +546,25 @@ export async function POST(req: NextRequest) {
       return Response.json({ error: "Cargo o monto inválido." }, { status: 400 });
     }
 
-    await db
-      .prepare("UPDATE patient_charges SET paid_amount = paid_amount + ? WHERE id = ?")
-      .run(payAmount, chargeId);
-    await db
-      .prepare(`
-        INSERT INTO cash_movements (date, type, category, description, amount, payment_method, patient_id, professional_id)
-        VALUES (?, 'ingreso', 'Cobro cuenta corriente', ?, ?, ?, ?, ?)
-      `)
-      .run(
-        String(body.date ?? todayISO()),
-        `${charge.description} - ${charge.patient_name}`,
-        payAmount,
-        method,
-        charge.patient_id,
-        charge.professional_id
-      );
+    await db.transaction(async (tx) => {
+      await tx
+        .prepare("UPDATE patient_charges SET paid_amount = paid_amount + ? WHERE id = ?")
+        .run(payAmount, chargeId);
+      await tx
+        .prepare(`
+          INSERT INTO cash_movements (date, type, category, description, amount, payment_method, patient_id, charge_id, professional_id)
+          VALUES (?, 'ingreso', 'Cobro cuenta corriente', ?, ?, ?, ?, ?, ?)
+        `)
+        .run(
+          String(body.date ?? todayISO()),
+          `${charge.description} - ${charge.patient_name}`,
+          payAmount,
+          method,
+          charge.patient_id,
+          chargeId,
+          charge.professional_id
+        );
+    });
     return Response.json({ ok: true });
   }
 

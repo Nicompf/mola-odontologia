@@ -23,6 +23,7 @@ export function ReceivablesTab({
   const [collecting, setCollecting] = useState<ReceivableItem | null>(null);
   const [collectAmount, setCollectAmount] = useState("");
   const [collectMethod, setCollectMethod] = useState<string>("Transferencia");
+  const [collectDate, setCollectDate] = useState(today);
 
   const totalPending = receivables.reduce((acc, r) => acc + r.balance, 0);
 
@@ -31,6 +32,7 @@ export function ReceivablesTab({
     if (!collecting) return;
     const pay = Number(collectAmount);
     if (pay <= 0) return;
+    const effectiveDate = collectDate || today;
 
     if (collecting.kind === "budget") {
       await fetch(`/api/budgets/${collecting.id}`, {
@@ -39,7 +41,7 @@ export function ReceivablesTab({
         body: JSON.stringify({
           payment_amount: pay,
           payment_method: collectMethod,
-          payment_date: today,
+          payment_date: effectiveDate,
         }),
       });
     } else {
@@ -51,7 +53,7 @@ export function ReceivablesTab({
           charge_id: collecting.id,
           amount: pay,
           payment_method: collectMethod,
-          date: today,
+          date: effectiveDate,
         }),
       });
     }
@@ -127,6 +129,18 @@ export function ReceivablesTab({
               value={collectAmount}
               onChange={(e) => setCollectAmount(e.target.value)}
               className="rounded-xl border border-slate-300 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs w-32 font-semibold"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Fecha de cobro *
+            </label>
+            <input
+              type="date"
+              required
+              value={collectDate}
+              onChange={(e) => setCollectDate(e.target.value)}
+              className="rounded-xl border border-slate-300 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold"
             />
           </div>
           <div>
@@ -211,6 +225,7 @@ export function ReceivablesTab({
                     onClick={() => {
                       setCollecting(item);
                       setCollectAmount(String(item.balance));
+                      setCollectDate(today);
                     }}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700"
                   >
