@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import {
   DollarSign,
+  FileDown,
   MessageCircle,
   Plus,
   Printer,
@@ -19,34 +20,20 @@ import {
   PAYMENT_METHODS,
   todayISO,
 } from "@/lib/format";
-import { buildWhatsAppWebUrl } from "@/lib/whatsapp";
+import { buildWhatsAppWebUrl, formatPhoneDisplay } from "@/lib/whatsapp";
+import {
+  BudgetClinicInfo,
+  BudgetItemPdf,
+  BudgetPdfData,
+  computeBudgetPaymentDetails,
+  DEFAULT_BUDGET_INTERRUPTION_TEXT,
+  DEFAULT_BUDGET_SCOPE_TEXT,
+  downloadBudgetPdf,
+  groupItemsByPhase,
+} from "@/lib/budget-pdf";
 
-interface BudgetItem {
-  id?: number;
-  description: string;
-  tooth: string;
-  quantity: number;
-  unit_price: number;
-  subtotal?: number;
-}
-
-interface Budget {
-  id: number;
-  patient_id: number;
-  patient_name: string;
-  patient_phone: string;
-  professional_name: string | null;
-  title: string;
-  insurance_name: string;
-  discount_amount: number;
-  total_amount: number;
-  paid_amount: number;
-  status: string;
-  notes: string;
-  valid_until: string;
-  created_at: string;
-  items: BudgetItem[];
-}
+type BudgetItem = BudgetItemPdf;
+type Budget = BudgetPdfData;
 
 interface Patient {
   id: number;
@@ -59,11 +46,34 @@ interface Professional {
   name: string;
 }
 
+const PHASE_SUGGESTIONS = [
+  "Fase Periodontal",
+  "Fase Quirúrgica",
+  "Fase Protética",
+  "Fase Endodóntica",
+  "Fase Ortodoncia",
+  "Fase Estética",
+  "Odontología General",
+];
+
+const DEFAULT_CASH_NOTE =
+  "Se abona el 50% al iniciar el tratamiento y el 50% restante al finalizar.";
+const DEFAULT_PER_PROC_NOTE =
+  "Sino, ir abonando a medida que se realiza cada prestación, teniendo en cuenta que las prótesis y provisorios se pagan en su totalidad.";
+const DEFAULT_DURATION = "40-60 días";
+
 export default function PresupuestosPage() {
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [professionals, setProfessionals] = useState<Professional[]>([]);
-  const [clinicName, setClinicName] = useState("Mola Odontología");
+  const [clinicInfo, setClinicInfo] = useState<BudgetClinicInfo>({
+    clinic_name: "Mola Odontología",
+    address: "Mendoza 1889",
+    city: "Villa Allende, Córdoba",
+    phone_whatsapp: "5493512145309",
+    email: "mola.odonto@gmail.com",
+    instagram_url: "https://www.instagram.com/od.mola/",
+  });
 
   const [showNewModal, setShowNewModal] = useState(false);
   const [payBudget, setPayBudget] = useState<Budget | null>(null);
@@ -77,9 +87,15 @@ export default function PresupuestosPage() {
   const [title, setTitle] = useState("");
   const [insuranceName, setInsuranceName] = useState("Particular");
   const [discountAmount, setDiscountAmount] = useState("0");
+  const [validityDays, setValidityDays] = useState("20");
+  const [cashDiscountPercent, setCashDiscountPercent] = useState("10");
+  const [cashPaymentNote, setCashPaymentNote] = useState(DEFAULT_CASH_NOTE);
+  const [creditInstallments, setCreditInstallments] = useState("3");
+  const [perProcedureNote, setPerProcedureNote] = useState(DEFAULT_PER_PROC_NOTE);
+  const [estimatedDuration, setEstimatedDuration] = useState(DEFAULT_DURATION);
   const [notes, setNotes] = useState("");
   const [items, setItems] = useState<BudgetItem[]>([
-    { description: "", tooth: "", quantity: 1, unit_price: 0 },
+    { phase: "Fase Periodontal", description: "", tooth: "", quantity: 1, unit_price: 0 },
   ]);
 
   const [reloadTick, setReloadTick] = useState(0);
@@ -103,7 +119,16 @@ export default function PresupuestosPage() {
       setBudgets(bData.budgets ?? []);
       setPatients(pData.patients ?? []);
       setProfessionals(bootData.professionals ?? []);
-      setClinicName(bootData.settings?.clinic_name ?? "Mola Odontología");
+      if (bootData.settings) {
+        setClinicInfo({
+          clinic_name: bootData.settings.clinic_name ?? "Mola Odontología",
+          address: bootData.settings.address ?? "Mendoza 1889",
+          city: bootData.settings.city ?? "Villa Allende, Córdoba",
+          phone_whatsapp: bootData.settings.phone_whatsapp ?? "5493512145309",
+          email: bootData.settings.email ?? "mola.odonto@gmail.com",
+          instagram_url: bootData.settings.instagram_url ?? "https://www.instagram.com/od.mola/",
+        });
+      }
       setPatientId((prev) => prev || (pData.patients?.[0] ? String(pData.patients[0].id) : ""));
       setInsuranceName((prev) =>
         prev === "Particular" && pData.patients?.[0]?.insurance_name
@@ -125,9 +150,16 @@ export default function PresupuestosPage() {
     0
   );
   const draftNet = Math.max(0, draftGross - Number(discountAmount || 0));
+  const draftCashPct = Math.max(0, Math.min(100, Number(cashDiscountPercent || 0)));
+  const draftCashTotal =
+    draftCashPct > 0 ? Math.round(draftNet * (1 - draftCashPct / 100)) : draftNet;
+  const draftInstallments = Math.max(0, Number(creditInstallments || 0));
+  const draftInstallmentVal =
+    draftInstallments > 0 ? Math.round(draftNet / draftInstallments) : 0;
 
   async function createBudget(e: React.FormEvent) {
     e.preventDefault();
+    const days = Math.max(1, Number(validityDays || 20));
     const res = await fetch("/api/budgets", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -139,7 +171,13 @@ export default function PresupuestosPage() {
         discount_amount: Number(discountAmount || 0),
         status: "Enviado",
         notes,
-        valid_until: addDaysISO(todayISO(), 15),
+        valid_until: addDaysISO(todayISO(), days),
+        validity_days: days,
+        cash_discount_percent: Number(cashDiscountPercent || 0),
+        cash_payment_note: cashPaymentNote,
+        credit_installments: Number(creditInstallments || 0),
+        per_procedure_note: perProcedureNote,
+        estimated_duration: estimatedDuration,
         items,
       }),
     });
@@ -147,8 +185,16 @@ export default function PresupuestosPage() {
       setShowNewModal(false);
       setTitle("");
       setDiscountAmount("0");
+      setValidityDays("20");
+      setCashDiscountPercent("10");
+      setCashPaymentNote(DEFAULT_CASH_NOTE);
+      setCreditInstallments("3");
+      setPerProcedureNote(DEFAULT_PER_PROC_NOTE);
+      setEstimatedDuration(DEFAULT_DURATION);
       setNotes("");
-      setItems([{ description: "", tooth: "", quantity: 1, unit_price: 0 }]);
+      setItems([
+        { phase: "Fase Periodontal", description: "", tooth: "", quantity: 1, unit_price: 0 },
+      ]);
       await loadAll();
     }
   }
@@ -186,17 +232,43 @@ export default function PresupuestosPage() {
   }
 
   async function sendWhatsAppBudget(b: Budget) {
-    const lines = b.items
-      .map(
-        (it) =>
-          `• ${it.description}${it.tooth ? ` (Pieza ${it.tooth})` : ""} x${it.quantity}: ${formatMoney(it.subtotal ?? it.quantity * it.unit_price)}`
-      )
-      .join("\n");
-    const msg = `Hola ${b.patient_name}! Te compartimos el presupuesto de *${clinicName}*:\n\n*${b.title}*\n${lines}\n${
+    const groups = groupItemsByPhase(b.items, b.title);
+    const payment = computeBudgetPaymentDetails(b);
+    const lines = groups
+      .map((g) => {
+        const gLines = g.items
+          .map(
+            (it) =>
+              `• ${it.description}${it.tooth ? ` (Pieza ${it.tooth})` : ""}${
+                it.quantity > 1 ? ` x${it.quantity}` : ""
+              }: ${formatMoney(it.subtotal ?? it.quantity * it.unit_price)}`
+          )
+          .join("\n");
+        return `*${g.phase}:*\n${gLines}`;
+      })
+      .join("\n\n");
+
+    const paymentLines: string[] = [];
+    if (payment.cashDiscountPercent > 0) {
+      paymentLines.push(
+        `• Efectivo / Transferencia (${payment.cashDiscountPercent}% off): ${formatMoney(payment.cashTotal)}${
+          payment.cashPaymentNote ? ` (${payment.cashPaymentNote})` : ""
+        }`
+      );
+    }
+    if (payment.creditInstallments > 0) {
+      paymentLines.push(
+        `• Tarjeta de crédito: ${payment.creditInstallments} cuotas sin interés de ${formatMoney(
+          payment.installmentAmount
+        )}`
+      );
+    }
+
+    const msg = `Hola ${b.patient_name}! Te compartimos tu presupuesto de *${clinicInfo.clinic_name}*:\n\n*${b.title}*\n\n${lines}\n\n${
       b.discount_amount > 0 ? `Cobertura / Descuento: -${formatMoney(b.discount_amount)}\n` : ""
-    }*Total: ${formatMoney(b.total_amount)}*\n${
-      b.notes ? `\nNotas: ${b.notes}` : ""
-    }\n\nCualquier consulta sobre financiación o turnos escribinos por acá.`;
+    }*TOTAL PRESUPUESTO: ${formatMoney(b.total_amount)}*${
+      paymentLines.length > 0 ? `\n\n*Formas de pago:*\n${paymentLines.join("\n")}` : ""
+    }${b.notes ? `\n\nNotas: ${b.notes}` : ""}\n\nTe adjuntamos también el detalle completo en PDF. Cualquier consulta escribinos por acá.`;
 
     await fetch("/api/whatsapp", {
       method: "POST",
@@ -279,11 +351,18 @@ export default function PresupuestosPage() {
                       Enviar WA
                     </button>
                     <button
+                      onClick={() => downloadBudgetPdf(b, clinicInfo)}
+                      className="inline-flex items-center gap-1 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 px-3 py-1.5 text-xs font-semibold hover:opacity-90"
+                    >
+                      <FileDown className="h-3.5 w-3.5" />
+                      Descargar PDF
+                    </button>
+                    <button
                       onClick={() => triggerPrint(b)}
                       className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                     >
                       <Printer className="h-3.5 w-3.5" />
-                      Imprimir / PDF
+                      Imprimir
                     </button>
                     {balance > 0 && (
                       <button
@@ -311,6 +390,7 @@ export default function PresupuestosPage() {
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400">
                       <tr>
+                        <th className="px-3.5 py-2 font-semibold">Fase</th>
                         <th className="px-3.5 py-2 font-semibold">Prestación</th>
                         <th className="px-3.5 py-2 font-semibold">Pieza</th>
                         <th className="px-3.5 py-2 font-semibold">Cant.</th>
@@ -321,6 +401,9 @@ export default function PresupuestosPage() {
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {b.items.map((it, idx) => (
                         <tr key={it.id ?? idx}>
+                          <td className="px-3.5 py-2 text-slate-500 dark:text-slate-400">
+                            {it.phase || "-"}
+                          </td>
                           <td className="px-3.5 py-2 font-medium text-slate-800 dark:text-slate-200">
                             {it.description}
                           </td>
@@ -339,7 +422,24 @@ export default function PresupuestosPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-4 text-xs pt-1">
-                  <div className="text-slate-500 dark:text-slate-400">
+                  <div className="flex flex-wrap items-center gap-2 text-slate-500 dark:text-slate-400">
+                    {(() => {
+                      const pay = computeBudgetPaymentDetails(b);
+                      return (
+                        <>
+                          {pay.cashDiscountPercent > 0 && (
+                            <span className="rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-800/60 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                              Efectivo/Transf. (-{pay.cashDiscountPercent}%): {formatMoney(pay.cashTotal)}
+                            </span>
+                          )}
+                          {pay.creditInstallments > 0 && (
+                            <span className="rounded-lg bg-blue-50 dark:bg-blue-950/50 border border-blue-200/70 dark:border-blue-800/60 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:text-blue-300">
+                              {pay.creditInstallments} cuotas s/i de {formatMoney(pay.installmentAmount)}
+                            </span>
+                          )}
+                        </>
+                      );
+                    })()}
                     {b.notes && <span>Nota: {b.notes} · </span>}
                     {b.valid_until && <span>Válido hasta {formatDateAR(b.valid_until)}</span>}
                   </div>
@@ -368,75 +468,132 @@ export default function PresupuestosPage() {
         )}
       </div>
 
-      {/* Vista solo para Impresión / PDF */}
-      {printBudget && (
-        <div className="hidden print:block p-8 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
-          <div className="flex justify-between items-start border-b-2 border-blue-600 pb-4 mb-6">
-            <div>
-              <h1 className="text-2xl font-bold text-blue-800 dark:text-blue-200">{clinicName}</h1>
-              <p className="text-sm text-slate-600 dark:text-slate-300">Presupuesto Odontológico #{printBudget.id}</p>
+      {/* Vista solo para Impresión */}
+      {printBudget && (() => {
+        const pay = computeBudgetPaymentDetails(printBudget);
+        const groups = groupItemsByPhase(printBudget.items, printBudget.title);
+        const igHandle = clinicInfo.instagram_url
+          ? `@${clinicInfo.instagram_url.replace(/\/+$/, "").split("/").pop() || "od.mola"}`
+          : "@od.mola";
+        return (
+          <div className="hidden print:block p-8 bg-white text-slate-900 text-sm leading-relaxed">
+            <div className="flex justify-between items-end border-b-2 border-slate-800 pb-3 mb-4">
+              <div>
+                <h1 className="text-3xl font-extrabold tracking-tight text-[#243856]">MOLA</h1>
+                <p className="text-[10px] tracking-[0.2em] font-semibold text-slate-600 uppercase">
+                  Odontología
+                </p>
+              </div>
+              <div className="text-right text-xs italic text-slate-700">
+                <p>Córdoba - Argentina</p>
+                <p>Presupuesto válido por {pay.validityDays} días</p>
+              </div>
             </div>
-            <div className="text-right text-xs text-slate-600 dark:text-slate-300">
-              <p>Fecha: {formatDateAR(printBudget.created_at)}</p>
-              <p>Válido hasta: {formatDateAR(printBudget.valid_until)}</p>
+
+            <div className="border-b border-slate-800 pb-3 mb-5 text-xs font-bold space-y-1">
+              <p>
+                <span className="inline-block w-28">PACIENTE :</span>
+                {printBudget.patient_name}
+              </p>
+              <p>
+                <span className="inline-block w-28">FECHA :</span>
+                {formatDateAR(printBudget.created_at)}
+              </p>
+              <p>
+                <span className="inline-block w-28">PROFESIONAL :</span>
+                {printBudget.professional_name || "Equipo Mola Odontología"}
+              </p>
             </div>
-          </div>
-          <div className="mb-6 text-sm space-y-1">
-            <p>
-              <strong>Paciente:</strong> {printBudget.patient_name} ({printBudget.patient_phone})
-            </p>
-            <p>
-              <strong>Cobertura:</strong> {printBudget.insurance_name}
-            </p>
-            <p>
-              <strong>Plan de tratamiento:</strong> {printBudget.title}
-            </p>
-          </div>
-          <table className="w-full text-sm border-collapse mb-6">
-            <thead>
-              <tr className="border-b border-slate-300 text-left">
-                <th className="py-2">Prestación</th>
-                <th className="py-2">Pieza</th>
-                <th className="py-2">Cant.</th>
-                <th className="py-2 text-right">Subtotal</th>
-              </tr>
-            </thead>
-            <tbody>
-              {printBudget.items.map((it, idx) => (
-                <tr key={idx} className="border-b border-slate-200 dark:border-slate-800">
-                  <td className="py-2">{it.description}</td>
-                  <td className="py-2">{it.tooth || "-"}</td>
-                  <td className="py-2">{it.quantity}</td>
-                  <td className="py-2 text-right">
-                    {formatMoney(it.subtotal ?? it.quantity * it.unit_price)}
-                  </td>
-                </tr>
+
+            <div className="space-y-4 mb-5">
+              {groups.map((g, gi) => (
+                <div key={gi}>
+                  <h2 className="font-bold text-sm underline mb-1.5">{g.phase}:</h2>
+                  <ul className="list-disc pl-6 space-y-1 text-xs">
+                    {g.items.map((it, ii) => {
+                      const sub = it.subtotal ?? Number(it.quantity || 1) * Number(it.unit_price || 0);
+                      return (
+                        <li key={ii}>
+                          {it.description}
+                          {it.tooth ? ` (Pieza ${it.tooth})` : ""}{" "}
+                          <span className="font-semibold">
+                            {it.quantity > 1
+                              ? `${formatMoney(it.unit_price)} c/u (x${it.quantity}: ${formatMoney(sub)})`
+                              : formatMoney(sub)}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
               ))}
-            </tbody>
-          </table>
-          <div className="text-right space-y-1 text-sm">
-            {printBudget.discount_amount > 0 && (
-              <p>Cobertura / Descuento: -{formatMoney(printBudget.discount_amount)}</p>
-            )}
-            <p className="text-lg font-bold">Total: {formatMoney(printBudget.total_amount)}</p>
-            <p>Abonado: {formatMoney(printBudget.paid_amount)}</p>
-            <p className="font-semibold">
-              Saldo pendiente:{" "}
-              {formatMoney(Math.max(0, printBudget.total_amount - printBudget.paid_amount))}
+            </div>
+
+            <div className="mb-4">
+              <p className="text-sm font-bold mb-1.5">
+                <span className="underline mr-2">Formas de pago:</span>
+                TOTAL PRESUPUESTO: {formatMoney(printBudget.total_amount)}
+              </p>
+              <ul className="list-disc pl-6 space-y-1 text-xs">
+                {printBudget.discount_amount > 0 && (
+                  <li>
+                    Cobertura / descuento aplicado: -{formatMoney(printBudget.discount_amount)}.
+                  </li>
+                )}
+                {pay.cashDiscountPercent > 0 ? (
+                  <li>
+                    En efectivo o transferencia, el valor es un {pay.cashDiscountPercent}% menor:{" "}
+                    <strong>TOTAL {formatMoney(pay.cashTotal)}</strong>. {pay.cashPaymentNote}
+                  </li>
+                ) : (
+                  pay.cashPaymentNote && <li>{pay.cashPaymentNote}</li>
+                )}
+                {pay.creditInstallments > 0 && (
+                  <li>
+                    Otra opción es con tarjeta de crédito,{" "}
+                    <strong>{pay.creditInstallments} Cuotas Sin Interés</strong> ({pay.creditInstallments} cuotas de{" "}
+                    {formatMoney(pay.installmentAmount)}).
+                  </li>
+                )}
+                {pay.perProcedureNote && <li>{pay.perProcedureNote}</li>}
+                {printBudget.notes && <li>{printBudget.notes}</li>}
+              </ul>
+            </div>
+
+            <p className="text-[11px] text-slate-700 mb-3">
+              {pay.estimatedDuration
+                ? `El tratamiento completo tiene un tiempo estimado de ${pay.estimatedDuration}, siempre sujeto a la correcta evolución clínica y al cumplimiento de los turnos programados. Este plazo es aproximado y puede extenderse o reducirse algunos días según las necesidades del tratamiento o situaciones imprevistas. `
+                : ""}
+              {DEFAULT_BUDGET_SCOPE_TEXT}
             </p>
+
+            <div className="mb-8">
+              <p className="text-xs font-bold underline mb-1">Interrupción o abandono del tratamiento:</p>
+              <p className="text-[11px] text-slate-700">{DEFAULT_BUDGET_INTERRUPTION_TEXT}</p>
+            </div>
+
+            <div className="flex justify-end mb-8">
+              <div className="w-48 border-t border-dashed border-slate-500 pt-1 text-center text-[11px] text-slate-600">
+                Firma del paciente
+              </div>
+            </div>
+
+            <div className="border-t border-slate-500 pt-3 text-[11px] text-slate-700 space-y-0.5">
+              <p className="font-semibold">
+                {clinicInfo.address} — {clinicInfo.city}
+              </p>
+              <p>Whatsapp: {formatPhoneDisplay(clinicInfo.phone_whatsapp)}</p>
+              <p>E-mail: {clinicInfo.email}</p>
+              <p>Instagram: {igHandle}</p>
+            </div>
           </div>
-          {printBudget.notes && (
-            <p className="mt-6 text-xs text-slate-600 dark:text-slate-300 border-t pt-3">
-              Observaciones: {printBudget.notes}
-            </p>
-          )}
-        </div>
-      )}
+        );
+      })()}
 
       {/* Modal Nuevo Presupuesto */}
       {showNewModal && (
         <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-3xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <h2 className="font-bold text-lg text-slate-900 dark:text-slate-100">Crear Presupuesto</h2>
               <button
@@ -516,13 +673,21 @@ export default function PresupuestosPage() {
               {/* Ítems */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Prestaciones / Ítems</label>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    Prestaciones / Ítems agrupados por Fase
+                  </label>
                   <button
                     type="button"
                     onClick={() =>
                       setItems([
                         ...items,
-                        { description: "", tooth: "", quantity: 1, unit_price: 0 },
+                        {
+                          phase: items[items.length - 1]?.phase ?? "",
+                          description: "",
+                          tooth: "",
+                          quantity: 1,
+                          unit_price: 0,
+                        },
                       ])
                     }
                     className="text-xs font-semibold text-blue-700 dark:text-blue-300 hover:underline"
@@ -531,8 +696,25 @@ export default function PresupuestosPage() {
                   </button>
                 </div>
 
+                <datalist id="mola-phase-options">
+                  {PHASE_SUGGESTIONS.map((ph) => (
+                    <option key={ph} value={ph} />
+                  ))}
+                </datalist>
+
                 {items.map((it, idx) => (
                   <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                    <input
+                      list="mola-phase-options"
+                      value={it.phase ?? ""}
+                      onChange={(e) => {
+                        const copy = [...items];
+                        copy[idx].phase = e.target.value;
+                        setItems(copy);
+                      }}
+                      placeholder="Fase (ej. Periodontal)"
+                      className="col-span-12 sm:col-span-3 rounded-xl border border-slate-300 px-2.5 py-2 text-xs"
+                    />
                     <input
                       required
                       value={it.description}
@@ -542,7 +724,7 @@ export default function PresupuestosPage() {
                         setItems(copy);
                       }}
                       placeholder="Descripción tratamiento"
-                      className="col-span-5 rounded-xl border border-slate-300 px-2.5 py-2 text-xs"
+                      className="col-span-12 sm:col-span-4 rounded-xl border border-slate-300 px-2.5 py-2 text-xs"
                     />
                     <input
                       value={it.tooth}
@@ -552,7 +734,7 @@ export default function PresupuestosPage() {
                         setItems(copy);
                       }}
                       placeholder="Pieza"
-                      className="col-span-2 rounded-xl border border-slate-300 px-2.5 py-2 text-xs"
+                      className="col-span-4 sm:col-span-1 rounded-xl border border-slate-300 px-2 py-2 text-xs"
                     />
                     <input
                       type="number"
@@ -563,7 +745,8 @@ export default function PresupuestosPage() {
                         copy[idx].quantity = Number(e.target.value || 1);
                         setItems(copy);
                       }}
-                      className="col-span-2 rounded-xl border border-slate-300 px-2.5 py-2 text-xs"
+                      title="Cantidad"
+                      className="col-span-3 sm:col-span-1 rounded-xl border border-slate-300 px-2 py-2 text-xs"
                     />
                     <input
                       type="number"
@@ -575,7 +758,7 @@ export default function PresupuestosPage() {
                         setItems(copy);
                       }}
                       placeholder="Precio"
-                      className="col-span-2 rounded-xl border border-slate-300 px-2.5 py-2 text-xs"
+                      className="col-span-4 sm:col-span-2 rounded-xl border border-slate-300 px-2.5 py-2 text-xs"
                     />
                     <button
                       type="button"
@@ -603,20 +786,111 @@ export default function PresupuestosPage() {
                 </div>
                 <div className="rounded-xl bg-blue-50 dark:bg-blue-950/60 p-3 text-right">
                   <span className="text-xs text-blue-800 dark:text-blue-200 block">Total Final al Paciente</span>
-                  <span className="text-lg font-bold text-blue-900">{formatMoney(draftNet)}</span>
+                  <span className="text-lg font-bold text-blue-900 dark:text-blue-100">{formatMoney(draftNet)}</span>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Notas / Condiciones de pago
-                </label>
-                <input
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Ej. 50% de seña y saldo en 2 cuotas sin interés"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
+              {/* Condiciones y Formas de Pago para el PDF */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-3">
+                <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                  Formas de pago y condiciones del documento PDF
+                </p>
+
+                <div className="grid sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Validez (días)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={validityDays}
+                      onChange={(e) => setValidityDays(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Tiempo estimado
+                    </label>
+                    <input
+                      value={estimatedDuration}
+                      onChange={(e) => setEstimatedDuration(e.target.value)}
+                      placeholder="Ej. 40-60 días"
+                      className="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Desc. Efvo/Transf. (%)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={cashDiscountPercent}
+                      onChange={(e) => setCashDiscountPercent(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900"
+                    />
+                    {draftCashPct > 0 && (
+                      <p className="text-[10px] text-emerald-700 dark:text-emerald-300 font-semibold mt-0.5">
+                        Total: {formatMoney(draftCashTotal)}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Cuotas s/ interés
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={creditInstallments}
+                      onChange={(e) => setCreditInstallments(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900"
+                    />
+                    {draftInstallments > 0 && (
+                      <p className="text-[10px] text-blue-700 dark:text-blue-300 font-semibold mt-0.5">
+                        {draftInstallments}x {formatMoney(draftInstallmentVal)}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Condición efectivo / transferencia
+                    </label>
+                    <input
+                      value={cashPaymentNote}
+                      onChange={(e) => setCashPaymentNote(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Aclaración adicional (opcional)
+                    </label>
+                    <input
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder="Ej. Incluye control post-operatorio"
+                      className="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Opción pago por prestación (dejar vacío para omitir)
+                  </label>
+                  <input
+                    value={perProcedureNote}
+                    onChange={(e) => setPerProcedureNote(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900"
+                  />
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

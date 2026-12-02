@@ -111,6 +111,12 @@ function createSchema(db: DatabaseSync) {
       status TEXT NOT NULL DEFAULT 'Enviado',
       notes TEXT NOT NULL DEFAULT '',
       valid_until TEXT NOT NULL DEFAULT '',
+      validity_days INTEGER NOT NULL DEFAULT 20,
+      cash_discount_percent REAL NOT NULL DEFAULT 10,
+      cash_payment_note TEXT NOT NULL DEFAULT 'Se abona el 50% al iniciar el tratamiento y el 50% restante al finalizar.',
+      credit_installments INTEGER NOT NULL DEFAULT 3,
+      per_procedure_note TEXT NOT NULL DEFAULT 'Sino, ir abonando a medida que se realiza cada prestación, teniendo en cuenta que las prótesis y provisorios se pagan en su totalidad.',
+      estimated_duration TEXT NOT NULL DEFAULT '40-60 días',
       last_collection_notice_at TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
     );
@@ -118,6 +124,7 @@ function createSchema(db: DatabaseSync) {
     CREATE TABLE IF NOT EXISTS budget_items (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       budget_id INTEGER NOT NULL REFERENCES budgets(id) ON DELETE CASCADE,
+      phase TEXT NOT NULL DEFAULT '',
       description TEXT NOT NULL,
       tooth TEXT NOT NULL DEFAULT '',
       quantity INTEGER NOT NULL DEFAULT 1,
@@ -215,6 +222,23 @@ function ensureColumn(db: DatabaseSync, table: string, column: string, definitio
 function migrateSchema(db: DatabaseSync) {
   ensureColumn(db, "professionals", "fee_percent", "REAL NOT NULL DEFAULT 45");
   ensureColumn(db, "budgets", "last_collection_notice_at", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "budgets", "validity_days", "INTEGER NOT NULL DEFAULT 20");
+  ensureColumn(db, "budgets", "cash_discount_percent", "REAL NOT NULL DEFAULT 10");
+  ensureColumn(
+    db,
+    "budgets",
+    "cash_payment_note",
+    "TEXT NOT NULL DEFAULT 'Se abona el 50% al iniciar el tratamiento y el 50% restante al finalizar.'"
+  );
+  ensureColumn(db, "budgets", "credit_installments", "INTEGER NOT NULL DEFAULT 3");
+  ensureColumn(
+    db,
+    "budgets",
+    "per_procedure_note",
+    "TEXT NOT NULL DEFAULT 'Sino, ir abonando a medida que se realiza cada prestación, teniendo en cuenta que las prótesis y provisorios se pagan en su totalidad.'"
+  );
+  ensureColumn(db, "budgets", "estimated_duration", "TEXT NOT NULL DEFAULT '40-60 días'");
+  ensureColumn(db, "budget_items", "phase", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(
     db,
     "cash_movements",
@@ -521,13 +545,13 @@ function seedIfEmpty(db: DatabaseSync) {
   );
 
   const insertBudgetItem = db.prepare(`
-    INSERT INTO budget_items (budget_id, description, tooth, quantity, unit_price, subtotal)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO budget_items (budget_id, phase, description, tooth, quantity, unit_price, subtotal)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
-  insertBudgetItem.run(b1, "Implante dental de titanio + cirugía", "36", 1, 350000, 350000);
-  insertBudgetItem.run(b1, "Corona de porcelana sobre implante", "36", 1, 250000, 250000);
-  insertBudgetItem.run(b2, "Blanqueamiento LED en consultorio", "Arcadas", 1, 150000, 150000);
-  insertBudgetItem.run(b2, "Carilla estética resina compuesta", "11", 1, 120000, 120000);
+  insertBudgetItem.run(b1, "Fase Quirúrgica", "Implante dental de titanio + cirugía", "36", 1, 350000, 350000);
+  insertBudgetItem.run(b1, "Fase Protética", "Corona de porcelana sobre implante", "36", 1, 250000, 250000);
+  insertBudgetItem.run(b2, "Fase Estética", "Blanqueamiento LED en consultorio", "Arcadas", 1, 150000, 150000);
+  insertBudgetItem.run(b2, "Fase Estética", "Carilla estética resina compuesta", "11", 1, 120000, 120000);
 
   const insertCash = db.prepare(`
     INSERT INTO cash_movements (date, type, category, description, amount, payment_method, patient_id, budget_id, insurance_id)

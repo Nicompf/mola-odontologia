@@ -3,6 +3,7 @@ import { requireApiAuth } from "@/lib/auth-server";
 import { getDb } from "@/lib/db";
 
 interface BudgetItemInput {
+  phase?: string;
   description: string;
   tooth?: string;
   quantity?: number;
@@ -29,6 +30,7 @@ export async function GET() {
   const items = db.prepare("SELECT * FROM budget_items ORDER BY id ASC").all() as {
     id: number;
     budget_id: number;
+    phase: string;
     description: string;
     tooth: string;
     quantity: number;
@@ -73,6 +75,7 @@ export async function POST(req: NextRequest) {
       const qty = Math.max(1, Number(it.quantity ?? 1));
       const unitPrice = Math.max(0, Number(it.unit_price ?? 0));
       return {
+        phase: String(it.phase ?? "").trim(),
         description: String(it.description).trim(),
         tooth: String(it.tooth ?? "").trim(),
         quantity: qty,
@@ -88,13 +91,28 @@ export async function POST(req: NextRequest) {
   const gross = cleanItems.reduce((acc, it) => acc + it.subtotal, 0);
   const totalAmount = Math.max(0, gross - discount);
 
+  const validityDays = Math.max(1, Number(body.validity_days ?? 20) || 20);
+  const cashDiscountPercent = Math.max(0, Math.min(100, Number(body.cash_discount_percent ?? 10)));
+  const cashPaymentNote = String(
+    body.cash_payment_note ??
+      "Se abona el 50% al iniciar el tratamiento y el 50% restante al finalizar."
+  ).trim();
+  const creditInstallments = Math.max(0, Number(body.credit_installments ?? 3));
+  const perProcedureNote = String(
+    body.per_procedure_note ??
+      "Sino, ir abonando a medida que se realiza cada prestación, teniendo en cuenta que las prótesis y provisorios se pagan en su totalidad."
+  ).trim();
+  const estimatedDuration = String(body.estimated_duration ?? "40-60 días").trim();
+
   const db = getDb();
   const res = db
     .prepare(`
       INSERT INTO budgets (
         patient_id, professional_id, title, insurance_name, discount_amount,
-        total_amount, paid_amount, status, notes, valid_until
-      ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+        total_amount, paid_amount, status, notes, valid_until,
+        validity_days, cash_discount_percent, cash_payment_note,
+        credit_installments, per_procedure_note, estimated_duration
+      ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `)
     .run(
       patientId,
@@ -105,16 +123,30 @@ export async function POST(req: NextRequest) {
       totalAmount,
       String(body.status ?? "Enviado"),
       String(body.notes ?? "").trim(),
-      String(body.valid_until ?? "").trim()
+      String(body.valid_until ?? "").trim(),
+      validityDays,
+      cashDiscountPercent,
+      cashPaymentNote,
+      creditInstallments,
+      perProcedureNote,
+      estimatedDuration
     );
 
   const budgetId = Number(res.lastInsertRowid);
   const insertItem = db.prepare(`
-    INSERT INTO budget_items (budget_id, description, tooth, quantity, unit_price, subtotal)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO budget_items (budget_id, phase, description, tooth, quantity, unit_price, subtotal)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
   for (const it of cleanItems) {
-    insertItem.run(budgetId, it.description, it.tooth, it.quantity, it.unit_price, it.subtotal);
+    insertItem.run(
+      budgetId,
+      it.phase,
+      it.description,
+      it.tooth,
+      it.quantity,
+      it.unit_price,
+      it.subtotal
+    );
   }
 
   const budget = db
