@@ -35,8 +35,13 @@ export async function GET(
   const budgets = await db
     .prepare("SELECT * FROM budgets WHERE patient_id = ? ORDER BY id DESC")
     .all(patientId);
+  const documents = await db
+    .prepare(
+      "SELECT id, patient_id, title, file_name, mime_type, file_size, created_at FROM patient_documents WHERE patient_id = ? ORDER BY id DESC"
+    )
+    .all(patientId);
 
-  return Response.json({ patient, clinicalNotes, appointments, budgets });
+  return Response.json({ patient, clinicalNotes, appointments, budgets, documents });
 }
 
 export async function PATCH(

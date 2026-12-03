@@ -3,11 +3,17 @@
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  Eye,
+  FileDown,
+  FileText,
+  FileUp,
   Globe,
   MessageCircle,
+  Paperclip,
   Plus,
   Search,
   Stethoscope,
+  Trash2,
   UserPlus,
   X,
 } from "lucide-react";
@@ -29,6 +35,64 @@ interface Patient {
   allergies: string;
   notes: string;
   source?: string;
+  docs_count?: number;
+}
+
+interface PatientDocument {
+  id: number;
+  patient_id: number;
+  title: string;
+  file_name: string;
+  mime_type: string;
+  file_size: number;
+  created_at: string;
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+async function prepareUploadFile(file: File): Promise<File> {
+  if (!file.type.startsWith("image/") || file.size <= 1.2 * 1024 * 1024) {
+    return file;
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const maxDim = 1800;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(file);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            resolve(file);
+            return;
+          }
+          const baseName = file.name.replace(/\.[^.]+$/, "") || "imagen";
+          resolve(new File([blob], `${baseName}.jpg`, { type: "image/jpeg" }));
+        },
+        "image/jpeg",
+        0.84
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+    img.src = objectUrl;
+  });
 }
 
 function renderOriginBadge(source?: string) {
@@ -71,6 +135,7 @@ interface PatientDetail {
     paid_amount: number;
     status: string;
   }[];
+  documents?: PatientDocument[];
 }
 
 interface Insurance {
@@ -103,6 +168,14 @@ export default function PacientesPage() {
   const [procedureName, setProcedureName] = useState("");
   const [profName, setProfName] = useState("Dra. Lucrecia Moyano Pfister");
   const [clinicalNoteText, setClinicalNoteText] = useState("");
+
+  // Carga y visor de Ficha Médica (imágenes / PDF)
+  const [uploadTarget, setUploadTarget] = useState<{ id: number; full_name: string } | null>(null);
+  const [docTitle, setDocTitle] = useState("");
+  const [docFiles, setDocFiles] = useState<File[]>([]);
+  const [uploadingDocs, setUploadingDocs] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const [previewDoc, setPreviewDoc] = useState<PatientDocument | null>(null);
 
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -196,6 +269,63 @@ export default function PacientesPage() {
     }
   }
 
+  function openUploadModalFor(target: { id: number; full_name: string }) {
+    setUploadTarget(target);
+    setDocTitle("");
+    setDocFiles([]);
+    setUploadError("");
+  }
+
+  async function handleUploadDocuments(e: React.FormEvent) {
+    e.preventDefault();
+    if (!uploadTarget || docFiles.length === 0) return;
+    setUploadingDocs(true);
+    setUploadError("");
+    try {
+      for (const rawFile of docFiles) {
+        const prepared = await prepareUploadFile(rawFile);
+        if (prepared.size > 3.5 * 1024 * 1024) {
+          setUploadError(`"${rawFile.name}" supera el límite de 3,5 MB.`);
+          return;
+        }
+        const fd = new FormData();
+        fd.append("file", prepared);
+        if (docTitle.trim()) {
+          fd.append("title", docFiles.length > 1 ? `${docTitle.trim()} - ${rawFile.name}` : docTitle.trim());
+        }
+        const res = await fetch(`/api/patients/${uploadTarget.id}/documents`, {
+          method: "POST",
+          body: fd,
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          setUploadError(data.error ?? `No se pudo subir "${rawFile.name}".`);
+          return;
+        }
+      }
+
+      const targetId = uploadTarget.id;
+      setUploadTarget(null);
+      setDocFiles([]);
+      setDocTitle("");
+      await loadPatients();
+      await openPatient(targetId);
+    } finally {
+      setUploadingDocs(false);
+    }
+  }
+
+  async function handleDeleteDocument(patientId: number, docId: number) {
+    const res = await fetch(`/api/patients/${patientId}/documents/${docId}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      if (previewDoc?.id === docId) setPreviewDoc(null);
+      await loadPatients();
+      await openPatient(patientId);
+    }
+  }
+
   return (
     <PanelShell
       title="Pacientes e Historia Clínica"
@@ -267,27 +397,46 @@ export default function PacientesPage() {
             ) : (
               patients.map((pat) => {
                 const active = selectedDetail?.patient.id === pat.id;
+                const docsCount = Number(pat.docs_count ?? 0);
                 return (
-                  <button
+                  <div
                     key={pat.id}
-                    onClick={() => openPatient(pat.id)}
-                    className={`w-full text-left p-4 transition-colors ${
+                    className={`flex items-stretch transition-colors ${
                       active ? "bg-blue-50/70 dark:bg-blue-950/60" : "hover:bg-slate-50 dark:hover:bg-slate-800"
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-slate-900 dark:text-slate-100 text-sm">{pat.full_name}</span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {renderOriginBadge(pat.source)}
-                        <span className="text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-2 py-0.5 rounded-full">
-                          {pat.insurance_name ?? "Particular"}
+                    <button
+                      type="button"
+                      onClick={() => openPatient(pat.id)}
+                      className="flex-1 min-w-0 text-left p-4"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900 dark:text-slate-100 text-sm truncate">
+                          {pat.full_name}
                         </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {renderOriginBadge(pat.source)}
+                          <span className="text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-2 py-0.5 rounded-full">
+                            {pat.insurance_name ?? "Particular"}
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                      DNI: {pat.dni || "-"} · Tel: {pat.phone}
-                    </p>
-                  </button>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                        DNI: {pat.dni || "-"} · Tel: {pat.phone}
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openUploadModalFor({ id: pat.id, full_name: pat.full_name })}
+                      title="Cargar ficha médica o estudios (imagen / PDF)"
+                      className="px-3 flex flex-col items-center justify-center gap-0.5 border-l border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-300 hover:bg-blue-50/70 dark:hover:bg-slate-800/80 transition-colors shrink-0"
+                    >
+                      <FileUp className="h-4 w-4" />
+                      <span className="text-[10px] font-semibold">
+                        {docsCount > 0 ? `${docsCount} arch.` : "Ficha"}
+                      </span>
+                    </button>
+                  </div>
                 );
               })
             )}
@@ -365,6 +514,109 @@ export default function PacientesPage() {
                   <p className="text-xs text-slate-600 dark:text-slate-300">
                     <strong>Observaciones:</strong> {selectedDetail.patient.notes}
                   </p>
+                )}
+              </div>
+
+              {/* Ficha Médica y Documentos Adjuntos (Imágenes / PDF) */}
+              <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <Paperclip className="h-4 w-4 text-blue-600" />
+                    <div>
+                      <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
+                        Ficha Médica y Estudios Adjuntos ({selectedDetail.documents?.length ?? 0})
+                      </h3>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Imágenes, radiografías, consentimientos y fichas médicas en PDF
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openUploadModalFor({
+                        id: selectedDetail.patient.id,
+                        full_name: selectedDetail.patient.full_name,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                  >
+                    <FileUp className="h-3.5 w-3.5" />
+                    Subir imagen o PDF
+                  </button>
+                </div>
+
+                {(selectedDetail.documents?.length ?? 0) === 0 ? (
+                  <p className="text-xs text-slate-400">
+                    Todavía no hay archivos cargados en la ficha médica de este paciente.
+                  </p>
+                ) : (
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    {selectedDetail.documents!.map((doc) => {
+                      const isImage = doc.mime_type.startsWith("image/");
+                      const docUrl = `/api/patients/${selectedDetail.patient.id}/documents/${doc.id}`;
+                      return (
+                        <div
+                          key={doc.id}
+                          className="flex items-center gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setPreviewDoc(doc)}
+                            title="Ver archivo"
+                            className="h-12 w-12 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center shrink-0"
+                          >
+                            {isImage ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={docUrl}
+                                alt={doc.title}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <FileText className="h-6 w-6 text-rose-600" />
+                            )}
+                          </button>
+                          <div className="flex-1 min-w-0">
+                            <p className="font-semibold text-xs text-slate-900 dark:text-slate-100 truncate">
+                              {doc.title}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {doc.file_name} · {formatFileSize(doc.file_size)}
+                            </p>
+                            <p className="text-[10px] text-slate-400">
+                              {formatDateAR(doc.created_at)}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewDoc(doc)}
+                              title="Ver archivo"
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-700"
+                            >
+                              <Eye className="h-4 w-4" />
+                            </button>
+                            <a
+                              href={`${docUrl}?download=1`}
+                              title="Descargar"
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-slate-700"
+                            >
+                              <FileDown className="h-4 w-4" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteDocument(selectedDetail.patient.id, doc.id)}
+                              title="Eliminar archivo"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-slate-700"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
 
@@ -631,6 +883,147 @@ export default function PacientesPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Cargar Ficha Médica (Imágenes / PDF) */}
+      {uploadTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div>
+                <h2 className="font-bold text-base text-slate-900 dark:text-slate-100">
+                  Cargar Ficha Médica / Estudios
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Paciente: <strong>{uploadTarget.full_name}</strong>
+                </p>
+              </div>
+              <button
+                onClick={() => setUploadTarget(null)}
+                className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUploadDocuments} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Nombre o descripción (opcional)
+                </label>
+                <input
+                  value={docTitle}
+                  onChange={(e) => setDocTitle(e.target.value)}
+                  placeholder="Ej. Ficha médica, Radiografía panorámica, Consentimiento"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Seleccionar imagen o PDF *
+                </label>
+                <input
+                  type="file"
+                  required
+                  multiple
+                  accept="image/*,application/pdf"
+                  onChange={(e) => {
+                    setUploadError("");
+                    setDocFiles(Array.from(e.target.files ?? []));
+                  }}
+                  className="w-full rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 px-3 py-3 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-blue-600 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-blue-700"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Formatos: JPG, PNG, WEBP o PDF (máx. 3,5 MB por archivo; las fotos grandes se optimizan automáticamente).
+                </p>
+              </div>
+
+              {docFiles.length > 0 && (
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-xs text-slate-600 dark:text-slate-300">
+                  {docFiles.length === 1
+                    ? `Archivo seleccionado: ${docFiles[0].name} (${formatFileSize(docFiles[0].size)})`
+                    : `${docFiles.length} archivos seleccionados`}
+                </div>
+              )}
+
+              {uploadError && (
+                <p className="text-xs font-semibold text-rose-600 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 rounded-xl px-3 py-2">
+                  {uploadError}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setUploadTarget(null)}
+                  className="rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={uploadingDocs || docFiles.length === 0}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  <FileUp className="h-3.5 w-3.5" />
+                  {uploadingDocs ? "Guardando..." : "Guardar en Ficha"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Previsualizar Archivo (Imagen o PDF) */}
+      {previewDoc && (
+        <div className="fixed inset-0 z-50 bg-slate-900/75 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-4xl w-full p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="min-w-0">
+                <h2 className="font-bold text-base text-slate-900 dark:text-slate-100 truncate">
+                  {previewDoc.title}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                  {previewDoc.file_name} · {formatFileSize(previewDoc.file_size)}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={`/api/patients/${previewDoc.patient_id}/documents/${previewDoc.id}?download=1`}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <FileDown className="h-3.5 w-3.5" />
+                  Descargar
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewDoc(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-950 flex items-center justify-center max-h-[75vh]">
+              {previewDoc.mime_type.startsWith("image/") ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={`/api/patients/${previewDoc.patient_id}/documents/${previewDoc.id}`}
+                  alt={previewDoc.title}
+                  className="max-h-[74vh] w-auto object-contain"
+                />
+              ) : (
+                <iframe
+                  src={`/api/patients/${previewDoc.patient_id}/documents/${previewDoc.id}`}
+                  title={previewDoc.title}
+                  className="w-full h-[74vh] border-0"
+                />
+              )}
+            </div>
           </div>
         </div>
       )}

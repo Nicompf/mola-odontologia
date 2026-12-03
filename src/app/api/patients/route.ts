@@ -38,7 +38,8 @@ export async function GET(req: NextRequest) {
   const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
   const rows = await db
     .prepare(`
-      SELECT p.*, i.name as insurance_name
+      SELECT p.*, i.name as insurance_name,
+        (SELECT COUNT(*) FROM patient_documents pd WHERE pd.patient_id = p.id) as docs_count
       FROM patients p
       LEFT JOIN insurances i ON i.id = p.insurance_id
       ${where}
