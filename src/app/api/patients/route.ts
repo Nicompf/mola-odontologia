@@ -8,31 +8,45 @@ export async function GET(req: NextRequest) {
   if (authError) return authError;
   const db = await getDb();
   const q = req.nextUrl.searchParams.get("q")?.trim() ?? "";
+  const sourceFilter = req.nextUrl.searchParams.get("source")?.trim() ?? "";
+
+  const counts = (await db
+    .prepare(`
+      SELECT
+        COUNT(*) as total,
+        COALESCE(SUM(CASE WHEN source = 'Web' THEN 1 ELSE 0 END), 0) as web,
+        COALESCE(SUM(CASE WHEN source != 'Web' THEN 1 ELSE 0 END), 0) as panel
+      FROM patients
+    `)
+    .get<{ total: number; web: number; panel: number }>()) ?? { total: 0, web: 0, panel: 0 };
+
+  const clauses: string[] = [];
+  const params: string[] = [];
 
   if (q) {
     const like = `%${q}%`;
-    const rows = await db
-      .prepare(`
-        SELECT p.*, i.name as insurance_name
-        FROM patients p
-        LEFT JOIN insurances i ON i.id = p.insurance_id
-        WHERE p.full_name LIKE ? OR p.dni LIKE ? OR p.phone LIKE ?
-        ORDER BY p.id DESC
-      `)
-      .all(like, like, like);
-    return Response.json({ patients: rows });
+    clauses.push("(p.full_name LIKE ? OR p.dni LIKE ? OR p.phone LIKE ?)");
+    params.push(like, like, like);
   }
 
+  if (sourceFilter === "Web") {
+    clauses.push("p.source = 'Web'");
+  } else if (sourceFilter === "Panel") {
+    clauses.push("p.source != 'Web'");
+  }
+
+  const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
   const rows = await db
     .prepare(`
       SELECT p.*, i.name as insurance_name
       FROM patients p
       LEFT JOIN insurances i ON i.id = p.insurance_id
+      ${where}
       ORDER BY p.id DESC
     `)
-    .all();
+    .all(...params);
 
-  return Response.json({ patients: rows });
+  return Response.json({ patients: rows, counts });
 }
 
 export async function POST(req: NextRequest) {
@@ -50,8 +64,8 @@ export async function POST(req: NextRequest) {
   const res = await db
     .prepare(`
       INSERT INTO patients (
-        full_name, dni, phone, email, birth_date, insurance_id, affiliate_number, allergies, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        full_name, dni, phone, email, birth_date, insurance_id, affiliate_number, allergies, notes, source
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Panel')
     `)
     .run(
       fullName,

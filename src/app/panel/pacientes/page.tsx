@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  Globe,
   MessageCircle,
   Plus,
   Search,
@@ -27,6 +28,23 @@ interface Patient {
   affiliate_number: string;
   allergies: string;
   notes: string;
+  source?: string;
+}
+
+function renderOriginBadge(source?: string) {
+  const isWeb = source === "Web";
+  return (
+    <span
+      className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+        isWeb
+          ? "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60"
+          : "bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60"
+      }`}
+    >
+      {isWeb && <Globe className="h-2.5 w-2.5" />}
+      {isWeb ? "Web" : "Panel"}
+    </span>
+  );
 }
 
 interface PatientDetail {
@@ -62,8 +80,10 @@ interface Insurance {
 
 export default function PacientesPage() {
   const [patients, setPatients] = useState<Patient[]>([]);
+  const [counts, setCounts] = useState({ total: 0, web: 0, panel: 0 });
   const [insurances, setInsurances] = useState<Insurance[]>([]);
   const [search, setSearch] = useState("");
+  const [sourceFilter, setSourceFilter] = useState<"Todos" | "Web" | "Panel">("Todos");
   const [selectedDetail, setSelectedDetail] = useState<PatientDetail | null>(null);
   const [showNewModal, setShowNewModal] = useState(false);
 
@@ -93,21 +113,27 @@ export default function PacientesPage() {
   useEffect(() => {
     let cancelled = false;
     async function fetchPatients() {
+      const params = new URLSearchParams();
+      if (search) params.set("q", search);
+      if (sourceFilter !== "Todos") params.set("source", sourceFilter);
       const [pRes, iRes] = await Promise.all([
-        fetch(`/api/patients?q=${encodeURIComponent(search)}`),
+        fetch(`/api/patients?${params.toString()}`),
         fetch("/api/insurances"),
       ]);
       const pData = await pRes.json();
       const iData = await iRes.json();
       if (cancelled) return;
       setPatients(pData.patients ?? []);
+      if (pData.counts) {
+        setCounts(pData.counts);
+      }
       setInsurances(iData.insurances ?? []);
     }
     void fetchPatients();
     return () => {
       cancelled = true;
     };
-  }, [search, reloadTick]);
+  }, [search, sourceFilter, reloadTick]);
 
   async function openPatient(id: number) {
     const res = await fetch(`/api/patients/${id}`);
@@ -186,7 +212,41 @@ export default function PacientesPage() {
     >
       <div className="grid lg:grid-cols-12 gap-6 items-start">
         {/* Lista de pacientes */}
-        <div className="lg:col-span-5 space-y-4">
+        <div className="lg:col-span-5 space-y-3">
+          {/* Contadores y filtro por origen */}
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                { key: "Todos", label: "Todos", count: counts.total },
+                { key: "Web", label: "Origen Web", count: counts.web },
+                { key: "Panel", label: "Origen Panel", count: counts.panel },
+              ] as const
+            ).map((opt) => {
+              const selected = sourceFilter === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setSourceFilter(opt.key)}
+                  className={`rounded-xl border px-3 py-2 text-left transition-colors ${
+                    selected
+                      ? "bg-blue-600 border-blue-600 text-white shadow-sm"
+                      : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  <span
+                    className={`block text-[11px] font-semibold ${
+                      selected ? "text-blue-100" : "text-slate-500 dark:text-slate-400"
+                    }`}
+                  >
+                    {opt.label}
+                  </span>
+                  <span className="text-base font-bold">{opt.count}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <div className="relative">
             <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
@@ -217,9 +277,12 @@ export default function PacientesPage() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-slate-900 dark:text-slate-100 text-sm">{pat.full_name}</span>
-                      <span className="text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-2 py-0.5 rounded-full">
-                        {pat.insurance_name ?? "Particular"}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {renderOriginBadge(pat.source)}
+                        <span className="text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-2 py-0.5 rounded-full">
+                          {pat.insurance_name ?? "Particular"}
+                        </span>
+                      </div>
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                       DNI: {pat.dni || "-"} · Tel: {pat.phone}
@@ -243,9 +306,12 @@ export default function PacientesPage() {
               <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-                      {selectedDetail.patient.full_name}
-                    </h2>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+                        {selectedDetail.patient.full_name}
+                      </h2>
+                      {renderOriginBadge(selectedDetail.patient.source)}
+                    </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       DNI {selectedDetail.patient.dni || "N/D"} · Tel {selectedDetail.patient.phone}{" "}
                       · {selectedDetail.patient.email || "Sin email"}

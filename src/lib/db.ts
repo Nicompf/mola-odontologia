@@ -79,6 +79,7 @@ const SCHEMA_TABLES_SQL = `
     affiliate_number TEXT NOT NULL DEFAULT '',
     allergies TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'Panel',
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
   );
 
@@ -696,6 +697,10 @@ async function migrateSchema(db: AsyncDb) {
   await ensureColumn(db, "insurance_claims", "presented_at", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, "insurance_claims", "collected_at", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, "appointments", "affiliate_number", "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, "patients", "source", "TEXT NOT NULL DEFAULT 'Panel'");
+  await db.exec(
+    "UPDATE patients SET source = 'Web' WHERE source = 'Panel' AND notes = 'Registrado desde turno online';"
+  );
 
   const adminCnt = await db.prepare("SELECT COUNT(*) as cnt FROM admin_users").get<{ cnt: number }>();
   if (Number(adminCnt?.cnt ?? 0) === 0) {

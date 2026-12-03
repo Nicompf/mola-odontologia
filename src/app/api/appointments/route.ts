@@ -116,7 +116,7 @@ export async function POST(req: NextRequest) {
         .get<{ id: number }>(`%${insuranceName.toLowerCase()}%`);
       const inserted = await db
         .prepare(
-          "INSERT INTO patients (full_name, dni, phone, insurance_id, affiliate_number, notes) VALUES (?, ?, ?, ?, ?, ?)"
+          "INSERT INTO patients (full_name, dni, phone, insurance_id, affiliate_number, notes, source) VALUES (?, ?, ?, ?, ?, ?, ?)"
         )
         .run(
           patientName,
@@ -124,7 +124,8 @@ export async function POST(req: NextRequest) {
           patientPhone,
           ins?.id ?? null,
           affiliateNumber,
-          effectiveSource === "Web" ? "Registrado desde turno online" : ""
+          effectiveSource === "Web" ? "Registrado desde turno online" : "",
+          effectiveSource === "Web" ? "Web" : "Panel"
         );
       patientId = Number(inserted.lastInsertRowid);
     }
