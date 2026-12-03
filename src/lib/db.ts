@@ -428,7 +428,7 @@ async function seedIfEmpty(db: AsyncDb) {
     const p1 = (
       await insertProf.run(
         "Dra. Lucrecia Moyano Pfister",
-        "General, Cirugía e Implantes · Obras Sociales",
+        "General, Cirugía e Implantes",
         "Directora",
         ""
       )
@@ -477,7 +477,7 @@ async function seedIfEmpty(db: AsyncDb) {
       0,
       10
     );
-    await insertIns.run("Particular", "", "Aranceles directos para atención particular", 100, 1);
+    await insertIns.run("Particular", "", "Aranceles detallados y personalizados", 100, 1);
 
     const insertPatient = tx.prepare(`
       INSERT INTO patients (full_name, dni, phone, email, birth_date, insurance_id, affiliate_number, allergies, notes)
@@ -711,6 +711,9 @@ async function migrateSchema(db: AsyncDb) {
   await ensureColumn(db, "patients", "source", "TEXT NOT NULL DEFAULT 'Panel'");
   await db.exec(
     "UPDATE patients SET source = 'Web' WHERE source = 'Panel' AND notes = 'Registrado desde turno online';"
+  );
+  await db.exec(
+    "UPDATE professionals SET specialty = 'General, Cirugía e Implantes' WHERE specialty = 'General, Cirugía e Implantes · Obras Sociales';"
   );
 
   const adminCnt = await db.prepare("SELECT COUNT(*) as cnt FROM admin_users").get<{ cnt: number }>();

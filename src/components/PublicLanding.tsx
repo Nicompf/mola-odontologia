@@ -634,6 +634,9 @@ export function PublicLanding({
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col justify-between gap-3">
             <div>
               <h3 className="font-bold text-slate-900 dark:text-white text-base">Particular</h3>
+              <p className="text-sm text-slate-600 dark:text-slate-300 mt-2">
+                Aranceles detallados y personalizados.
+              </p>
             </div>
           </div>
         </div>
