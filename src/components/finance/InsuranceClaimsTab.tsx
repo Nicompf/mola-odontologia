@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertCircle, Calendar, CheckCircle2, RotateCcw, Send } from "lucide-react";
+import { AlertCircle, Calendar, CheckCircle2, RotateCcw, Send, Trash2 } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
 import { formatDateAR, formatMoney, todayISO } from "@/lib/format";
 import { Claim, Insurance } from "./types";
@@ -55,6 +55,8 @@ export function InsuranceClaimsTab({
   // Modal/inline observación
   const [observingClaim, setObservingClaim] = useState<Claim | null>(null);
   const [obsReason, setObsReason] = useState("");
+  const [confirmDeleteInsId, setConfirmDeleteInsId] = useState<number | null>(null);
+  const [deletingInsId, setDeletingInsId] = useState<number | null>(null);
 
   async function addInsurance(e: React.FormEvent) {
     e.preventDefault();
@@ -73,6 +75,21 @@ export function InsuranceClaimsTab({
       setInsPlan("");
       setInsNote("");
       await onRefresh();
+    }
+  }
+
+  async function deleteInsurance(insId: number) {
+    setDeletingInsId(insId);
+    try {
+      const res = await fetch(`/api/insurances/${insId}`, { method: "DELETE" });
+      if (res.ok) {
+        if (claimInsId === String(insId)) setClaimInsId("");
+        if (filterIns === String(insId)) setFilterIns("Todas");
+        setConfirmDeleteInsId(null);
+        await onRefresh();
+      }
+    } finally {
+      setDeletingInsId(null);
     }
   }
 
@@ -244,17 +261,50 @@ export function InsuranceClaimsTab({
           </form>
 
           <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 shadow-sm">
-            {insurances.map((ins) => (
-              <div key={ins.id} className="p-3.5 text-xs">
-                <p className="font-bold text-slate-900 dark:text-slate-100">
-                  {ins.name}{" "}
-                  {ins.plan && <span className="font-normal text-blue-700 dark:text-blue-300">({ins.plan})</span>}
-                </p>
-                {ins.coverage_note && (
-                  <p className="text-slate-500 dark:text-slate-400 mt-0.5">{ins.coverage_note}</p>
-                )}
-              </div>
-            ))}
+            {insurances.map((ins) => {
+              const isConfirming = confirmDeleteInsId === ins.id;
+              return (
+                <div key={ins.id} className="p-3.5 flex items-start justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <p className="font-bold text-slate-900 dark:text-slate-100">
+                      {ins.name}{" "}
+                      {ins.plan && <span className="font-normal text-blue-700 dark:text-blue-300">({ins.plan})</span>}
+                    </p>
+                    {ins.coverage_note && (
+                      <p className="text-slate-500 dark:text-slate-400 mt-0.5">{ins.coverage_note}</p>
+                    )}
+                  </div>
+                  {isConfirming ? (
+                    <div className="inline-flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        disabled={deletingInsId === ins.id}
+                        onClick={() => void deleteInsurance(ins.id)}
+                        className="rounded-lg bg-rose-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                      >
+                        {deletingInsId === ins.id ? "..." : "Eliminar"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteInsId(null)}
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        No
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteInsId(ins.id)}
+                      title={`Eliminar ${ins.name}`}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 shrink-0"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
 
