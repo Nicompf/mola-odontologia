@@ -595,6 +595,19 @@ export async function POST(req: NextRequest) {
     return Response.json({ ok: true }, { status: 201 });
   }
 
+  if (action === "update_professional_fee") {
+    const professionalId = Number(body.professional_id);
+    const rawPct = Number(body.fee_percent);
+    if (!professionalId || !Number.isFinite(rawPct)) {
+      return Response.json({ error: "Profesional o porcentaje inválido." }, { status: 400 });
+    }
+    const feePercent = Math.max(0, Math.min(100, rawPct));
+    await db
+      .prepare("UPDATE professionals SET fee_percent = ? WHERE id = ? AND active = 1")
+      .run(feePercent, professionalId);
+    return Response.json({ ok: true, fee_percent: feePercent });
+  }
+
   if (action === "add_fixed_expense") {
     const name = String(body.name ?? "").trim();
     const category = String(body.category ?? "").trim() || name;

@@ -66,6 +66,7 @@ export function MonthlyResultsTab({
   const [fixedDueDay, setFixedDueDay] = useState("10");
 
   const [editedAmounts, setEditedAmounts] = useState<Record<number, string>>({});
+  const [editedFeePercents, setEditedFeePercents] = useState<Record<number, string>>({});
   const [payingFixedId, setPayingFixedId] = useState<number | null>(null);
   const [fixedError, setFixedError] = useState("");
 
@@ -214,6 +215,47 @@ export function MonthlyResultsTab({
     if (res.ok) {
       setPayingFee(null);
       setFeeAmount("");
+      await onRefresh();
+    }
+  }
+
+  async function saveProfessionalFeePercent(pf: ProfessionalFeeRow) {
+    const draft = editedFeePercents[pf.id];
+    if (draft === undefined) return;
+    if (draft.trim() === "") {
+      setEditedFeePercents((prev) => {
+        const copy = { ...prev };
+        delete copy[pf.id];
+        return copy;
+      });
+      return;
+    }
+    const parsed = Number(draft);
+    if (!Number.isFinite(parsed)) return;
+    const nextPct = Math.max(0, Math.min(100, parsed));
+    if (nextPct === pf.fee_percent) {
+      setEditedFeePercents((prev) => {
+        const copy = { ...prev };
+        delete copy[pf.id];
+        return copy;
+      });
+      return;
+    }
+    const res = await fetch("/api/finance", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "update_professional_fee",
+        professional_id: pf.id,
+        fee_percent: nextPct,
+      }),
+    });
+    if (res.ok) {
+      setEditedFeePercents((prev) => {
+        const copy = { ...prev };
+        delete copy[pf.id];
+        return copy;
+      });
       await onRefresh();
     }
   }
@@ -621,40 +663,73 @@ export function MonthlyResultsTab({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {summary.professionalFees.map((pf) => (
-                <tr key={pf.id}>
-                  <td className="px-4 py-3">
-                    <p className="font-bold text-slate-900 dark:text-slate-100">{pf.name}</p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">{pf.specialty}</p>
-                  </td>
-                  <td className="px-4 py-3 text-right font-semibold text-slate-800 dark:text-slate-200">
-                    {formatMoney(pf.produccion_mes)}
-                  </td>
-                  <td className="px-4 py-3 text-right text-slate-600 dark:text-slate-300">{pf.fee_percent}%</td>
-                  <td className="px-4 py-3 text-right font-semibold text-slate-900 dark:text-slate-100">
-                    {formatMoney(pf.honorario_calculado)}
-                  </td>
-                  <td className="px-4 py-3 text-right text-emerald-700 dark:text-emerald-300 font-semibold">
-                    {formatMoney(pf.honorario_pagado)}
-                  </td>
-                  <td className="px-4 py-3 text-right font-bold text-amber-700 dark:text-amber-300">
-                    {formatMoney(pf.pendiente_liquidar)}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <button
-                      onClick={() => {
-                        setPayingFee(pf);
-                        setFeeAmount(
-                          String(pf.pendiente_liquidar > 0 ? pf.pendiente_liquidar : 50000)
-                        );
-                      }}
-                      className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
-                    >
-                      Liquidar
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              {summary.professionalFees.map((pf) => {
+                const draftPct = editedFeePercents[pf.id];
+                const effectivePct =
+                  draftPct !== undefined && draftPct.trim() !== ""
+                    ? Math.max(0, Math.min(100, Number(draftPct) || 0))
+                    : pf.fee_percent;
+                const calculatedFee = Math.round((pf.produccion_mes * effectivePct) / 100);
+                const pendingFee = Math.max(0, calculatedFee - pf.honorario_pagado);
+                return (
+                  <tr key={pf.id}>
+                    <td className="px-4 py-3">
+                      <p className="font-bold text-slate-900 dark:text-slate-100">{pf.name}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">{pf.specialty}</p>
+                    </td>
+                    <td className="px-4 py-3 text-right font-semibold text-slate-800 dark:text-slate-200">
+                      {formatMoney(pf.produccion_mes)}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="any"
+                          value={draftPct !== undefined ? draftPct : String(pf.fee_percent)}
+                          aria-label={`Porcentaje acordado de ${pf.name}`}
+                          onChange={(e) =>
+                            setEditedFeePercents((prev) => ({ ...prev, [pf.id]: e.target.value }))
+                          }
+                          onBlur={() => void saveProfessionalFeePercent(pf)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              e.currentTarget.blur();
+                            }
+                          }}
+                          className="w-16 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-right text-xs font-semibold text-slate-800 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
+                        />
+                        <span className="text-slate-500 dark:text-slate-400 font-semibold">%</span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-right font-semibold text-slate-900 dark:text-slate-100">
+                      {formatMoney(calculatedFee)}
+                    </td>
+                    <td className="px-4 py-3 text-right text-emerald-700 dark:text-emerald-300 font-semibold">
+                      {formatMoney(pf.honorario_pagado)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold text-amber-700 dark:text-amber-300">
+                      {formatMoney(pendingFee)}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        onClick={() => {
+                          void saveProfessionalFeePercent(pf);
+                          setPayingFee(pf);
+                          setFeeAmount(
+                            String(pendingFee > 0 ? pendingFee : 50000)
+                          );
+                        }}
+                        className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                      >
+                        Liquidar
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
