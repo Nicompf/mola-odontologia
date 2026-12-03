@@ -15,12 +15,13 @@ export async function DELETE(
   const db = await getDb();
 
   let revertedReceivable = false;
+  let revertedClaim = false;
   let auditSummary = `id=${movementId}`;
 
   await db.transaction(async (tx) => {
     const movement = await tx
       .prepare(
-        "SELECT id, type, category, description, amount, patient_id, budget_id, charge_id FROM cash_movements WHERE id = ?"
+        "SELECT id, type, category, description, amount, patient_id, budget_id, charge_id, claim_id, insurance_id FROM cash_movements WHERE id = ?"
       )
       .get<{
         id: number;
@@ -31,6 +32,8 @@ export async function DELETE(
         patient_id: number | null;
         budget_id: number | null;
         charge_id: number | null;
+        claim_id: number | null;
+        insurance_id: number | null;
       }>(movementId);
 
     if (movement) {
@@ -86,6 +89,48 @@ export async function DELETE(
           .run(newPaid, matched.id);
         revertedReceivable = true;
       }
+    } else if (movement?.claim_id && movement.type === "ingreso") {
+      const claim = await tx
+        .prepare("SELECT id, presented_at FROM insurance_claims WHERE id = ? AND status = 'Cobrada'")
+        .get<{ id: number; presented_at: string }>(movement.claim_id);
+      if (claim) {
+        const nextStatus = claim.presented_at ? "Presentada" : "Pendiente";
+        await tx
+          .prepare("UPDATE insurance_claims SET status = ?, collected_at = '' WHERE id = ?")
+          .run(nextStatus, claim.id);
+        revertedClaim = true;
+      }
+    } else if (
+      movement &&
+      movement.type === "ingreso" &&
+      movement.category === "Liquidación Obra Social" &&
+      movement.insurance_id
+    ) {
+      // Fallback para cobros de Obra Social previos a claim_id
+      const claims = await tx
+        .prepare(
+          "SELECT id, patient_name, procedure_name, amount, presented_at FROM insurance_claims WHERE insurance_id = ? AND status = 'Cobrada' ORDER BY id DESC"
+        )
+        .all<{
+          id: number;
+          patient_name: string;
+          procedure_name: string;
+          amount: number;
+          presented_at: string;
+        }>(movement.insurance_id);
+      const matched =
+        claims.find(
+          (c) =>
+            Number(c.amount) === Number(movement.amount) &&
+            movement.description.includes(c.patient_name)
+        ) ?? claims.find((c) => Number(c.amount) === Number(movement.amount));
+      if (matched) {
+        const nextStatus = matched.presented_at ? "Presentada" : "Pendiente";
+        await tx
+          .prepare("UPDATE insurance_claims SET status = ?, collected_at = '' WHERE id = ?")
+          .run(nextStatus, matched.id);
+        revertedClaim = true;
+      }
     }
   });
 
@@ -93,10 +138,10 @@ export async function DELETE(
   await logAudit(
     db,
     session?.username ?? "panel",
-    revertedReceivable ? "cash_payment_reverted" : "cash_movement_deleted",
+    revertedReceivable || revertedClaim ? "cash_payment_reverted" : "cash_movement_deleted",
     auditSummary,
     getClientIp(req)
   );
 
-  return Response.json({ ok: true, revertedReceivable });
+  return Response.json({ ok: true, revertedReceivable, revertedClaim });
 }

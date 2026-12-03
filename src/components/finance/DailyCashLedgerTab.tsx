@@ -67,10 +67,17 @@ export function DailyCashLedgerTab({
     try {
       const res = await fetch(`/api/cash/${id}`, { method: "DELETE" });
       if (res.ok) {
-        const result = (await res.json()) as { revertedReceivable?: boolean };
-        if (isRevert || result.revertedReceivable) {
+        const result = (await res.json()) as {
+          revertedReceivable?: boolean;
+          revertedClaim?: boolean;
+        };
+        if (result.revertedClaim && !result.revertedReceivable) {
           setFeedback(
-            "Cobro revertido: el saldo volvió a aparecer como pendiente en Saldos y Cobranzas."
+            "Cobro revertido: la prestación volvió a figurar como pendiente para cobrar en Obras Sociales."
+          );
+        } else if (isRevert || result.revertedReceivable || result.revertedClaim) {
+          setFeedback(
+            "Cobro revertido: el saldo volvió a figurar como pendiente de cobro."
           );
         }
         await onRefresh();
@@ -366,13 +373,15 @@ export function DailyCashLedgerTab({
                           {m.type === "ingreso" &&
                             (Boolean(m.budget_id) ||
                               Boolean(m.charge_id) ||
+                              Boolean(m.claim_id) ||
                               m.category === "Cobro presupuesto" ||
-                              m.category === "Cobro cuenta corriente") && (
+                              m.category === "Cobro cuenta corriente" ||
+                              m.category === "Liquidación Obra Social") && (
                               <button
                                 type="button"
                                 disabled={busyId === m.id}
                                 onClick={() => void deleteMovement(m.id, true)}
-                                title="Volver atrás: anular cobro para que vuelva a Saldos y Cobranzas"
+                                title="Volver atrás: anular cobro y devolverlo como pendiente"
                                 className="inline-flex items-center gap-1 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-2 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 disabled:opacity-50"
                               >
                                 <RotateCcw className="h-3 w-3" />

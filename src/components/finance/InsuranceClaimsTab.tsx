@@ -113,6 +113,18 @@ export function InsuranceClaimsTab({
     await onRefresh();
   }
 
+  async function revertClaimPayment(claim: Claim) {
+    await fetch(`/api/insurances/${claim.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kind: "claim",
+        action: "revert_payment",
+      }),
+    });
+    await onRefresh();
+  }
+
   async function updateClaimStatus(
     claim: Claim,
     status: string,
@@ -560,12 +572,21 @@ export function InsuranceClaimsTab({
                               Observar
                             </button>
                           )}
-                          {c.status !== "Cobrada" && (
+                          {c.status !== "Cobrada" ? (
                             <button
                               onClick={() => updateClaimStatus(c, "Cobrada", { registerCash: true })}
                               className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 px-2.5 py-1.5 font-semibold"
                             >
                               <CheckCircle2 className="h-3 w-3" /> Cobrar → Caja
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void revertClaimPayment(c)}
+                              title="Anular cobro de Caja y volver a pendiente para cobrar"
+                              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 px-2.5 py-1.5 font-semibold"
+                            >
+                              <RotateCcw className="h-3 w-3" /> Volver atrás
                             </button>
                           )}
                         </div>
