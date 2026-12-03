@@ -165,6 +165,7 @@ export interface Claim {
   amount: number;
   status: string;
   period: string;
+  expected_payment_month?: string;
   observation_reason: string;
   presented_at: string;
   collected_at: string;

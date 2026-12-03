@@ -1,12 +1,28 @@
 "use client";
 
 import { useState } from "react";
-import { AlertCircle, CheckCircle2, RotateCcw, Send } from "lucide-react";
+import { AlertCircle, Calendar, CheckCircle2, RotateCcw, Send } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
-import { formatDateAR, formatMoney } from "@/lib/format";
+import { formatDateAR, formatMoney, todayISO } from "@/lib/format";
 import { Claim, Insurance } from "./types";
 
 const CLAIM_STATUSES = ["Todas", "Pendiente", "Presentada", "Observada", "Cobrada"] as const;
+const SHORT_MONTHS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+
+function addMonthsMonthISO(monthsAhead: number): string {
+  const [yStr, mStr] = todayISO().slice(0, 7).split("-");
+  const dt = new Date(Number(yStr), (Number(mStr) || 1) - 1 + monthsAhead, 1);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, "0");
+  return `${yy}-${mm}`;
+}
+
+function formatMonthAR(ym?: string): string {
+  if (!ym || ym.length < 7) return "Sin definir";
+  const [y, m] = ym.slice(0, 7).split("-");
+  const idx = Number(m) - 1;
+  return idx >= 0 && idx < 12 ? `${SHORT_MONTHS[idx]} ${y}` : ym;
+}
 
 export function InsuranceClaimsTab({
   insurances,
@@ -19,12 +35,12 @@ export function InsuranceClaimsTab({
 }) {
   const [filterIns, setFilterIns] = useState("Todas");
   const [filterStatus, setFilterStatus] = useState<string>("Todas");
+  const [filterMonth, setFilterMonth] = useState<string>("");
 
   // Form convenio
   const [insName, setInsName] = useState("");
   const [insPlan, setInsPlan] = useState("");
   const [insNote, setInsNote] = useState("");
-  const [insCopay, setInsCopay] = useState("0");
 
   // Form prestación
   const [claimInsId, setClaimInsId] = useState(
@@ -34,6 +50,7 @@ export function InsuranceClaimsTab({
   const [claimCode, setClaimCode] = useState("");
   const [claimProc, setClaimProc] = useState("");
   const [claimAmount, setClaimAmount] = useState("");
+  const [expectedPayMonth, setExpectedPayMonth] = useState(() => addMonthsMonthISO(2));
 
   // Modal/inline observación
   const [observingClaim, setObservingClaim] = useState<Claim | null>(null);
@@ -48,14 +65,13 @@ export function InsuranceClaimsTab({
         name: insName,
         plan: insPlan,
         coverage_note: insNote,
-        copay_percent: Number(insCopay || 0),
+        copay_percent: 0,
       }),
     });
     if (res.ok) {
       setInsName("");
       setInsPlan("");
       setInsNote("");
-      setInsCopay("0");
       await onRefresh();
     }
   }
@@ -73,6 +89,7 @@ export function InsuranceClaimsTab({
         procedure_code: claimCode,
         procedure_name: claimProc,
         amount: Number(claimAmount),
+        expected_payment_month: expectedPayMonth,
       }),
     });
     if (res.ok) {
@@ -82,6 +99,18 @@ export function InsuranceClaimsTab({
       setClaimAmount("");
       await onRefresh();
     }
+  }
+
+  async function updateClaimPaymentMonth(claimId: number, nextMonth: string) {
+    await fetch(`/api/insurances/${claimId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kind: "claim",
+        expected_payment_month: nextMonth,
+      }),
+    });
+    await onRefresh();
   }
 
   async function updateClaimStatus(
@@ -107,8 +136,21 @@ export function InsuranceClaimsTab({
   const filtered = claims.filter((c) => {
     if (filterIns !== "Todas" && String(c.insurance_id) !== filterIns) return false;
     if (filterStatus !== "Todas" && c.status !== filterStatus) return false;
+    if (filterMonth && (c.expected_payment_month || c.period) !== filterMonth) return false;
     return true;
   });
+
+  // Proyección de cobros pendientes agrupada por mes estimado de pago
+  const scheduledTotals = Array.from(
+    claims
+      .filter((c) => c.status !== "Cobrada" && Boolean(c.expected_payment_month))
+      .reduce((acc, c) => {
+        const m = c.expected_payment_month!;
+        acc.set(m, (acc.get(m) ?? 0) + c.amount);
+        return acc;
+      }, new Map<string, number>())
+      .entries()
+  ).sort(([a], [b]) => a.localeCompare(b));
 
   const sumByStatus = (st: string) =>
     claims.filter((c) => c.status === st).reduce((acc, c) => acc + c.amount, 0);
@@ -175,23 +217,12 @@ export function InsuranceClaimsTab({
                 className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
               />
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <input
-                value={insNote}
-                onChange={(e) => setInsNote(e.target.value)}
-                placeholder="Cobertura"
-                className="col-span-2 rounded-xl border border-slate-300 px-3 py-2 text-xs"
-              />
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={insCopay}
-                onChange={(e) => setInsCopay(e.target.value)}
-                placeholder="% coseg."
-                className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
-              />
-            </div>
+            <input
+              value={insNote}
+              onChange={(e) => setInsNote(e.target.value)}
+              placeholder="Cobertura / detalles del convenio"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+            />
             <button
               type="submit"
               className="w-full rounded-xl bg-blue-600 py-2 text-xs font-semibold text-white hover:bg-blue-700"
@@ -202,17 +233,14 @@ export function InsuranceClaimsTab({
 
           <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 shadow-sm">
             {insurances.map((ins) => (
-              <div key={ins.id} className="p-3.5 flex items-start justify-between gap-2 text-xs">
-                <div>
-                  <p className="font-bold text-slate-900 dark:text-slate-100">
-                    {ins.name}{" "}
-                    {ins.plan && <span className="font-normal text-blue-700 dark:text-blue-300">({ins.plan})</span>}
-                  </p>
+              <div key={ins.id} className="p-3.5 text-xs">
+                <p className="font-bold text-slate-900 dark:text-slate-100">
+                  {ins.name}{" "}
+                  {ins.plan && <span className="font-normal text-blue-700 dark:text-blue-300">({ins.plan})</span>}
+                </p>
+                {ins.coverage_note && (
                   <p className="text-slate-500 dark:text-slate-400 mt-0.5">{ins.coverage_note}</p>
-                </div>
-                <span className="font-semibold text-slate-600 dark:text-slate-300 shrink-0">
-                  Coseg. {ins.copay_percent}%
-                </span>
+                )}
               </div>
             ))}
           </div>
@@ -271,13 +299,75 @@ export function InsuranceClaimsTab({
                 className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
               />
             </div>
-            <button
-              type="submit"
-              className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-            >
-              Registrar Prestación
-            </button>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1">
+                  <Calendar className="h-3.5 w-3.5 text-blue-600" />
+                  Mes de cobro estimado:
+                </span>
+                <input
+                  type="month"
+                  required
+                  value={expectedPayMonth}
+                  onChange={(e) => setExpectedPayMonth(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold"
+                />
+                <div className="inline-flex items-center gap-1">
+                  {[1, 2, 3].map((mAhead) => {
+                    const targetYm = addMonthsMonthISO(mAhead);
+                    const activePreset = expectedPayMonth === targetYm;
+                    return (
+                      <button
+                        key={mAhead}
+                        type="button"
+                        onClick={() => setExpectedPayMonth(targetYm)}
+                        className={`rounded-lg px-2 py-1 text-[11px] font-semibold border transition-colors ${
+                          activePreset
+                            ? "bg-blue-600 border-blue-600 text-white"
+                            : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+                        }`}
+                      >
+                        +{mAhead} {mAhead === 1 ? "mes" : "meses"}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                Registrar Prestación
+              </button>
+            </div>
           </form>
+
+          {/* Proyección de cobros por mes estimado */}
+          {scheduledTotals.length > 0 && (
+            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3 shadow-sm flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 mr-1">
+                Próximos cobros estimados:
+              </span>
+              {scheduledTotals.map(([ym, total]) => {
+                const isSelected = filterMonth === ym;
+                return (
+                  <button
+                    key={ym}
+                    type="button"
+                    onClick={() => setFilterMonth(isSelected ? "" : ym)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-semibold border transition-colors ${
+                      isSelected
+                        ? "bg-blue-600 border-blue-600 text-white"
+                        : "bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-900/50"
+                    }`}
+                  >
+                    <span>{formatMonthAR(ym)}:</span>
+                    <span className="font-bold">{formatMoney(total)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {/* Filtros */}
           <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 flex flex-wrap items-center gap-2.5">
@@ -293,6 +383,25 @@ export function InsuranceClaimsTab({
                 </option>
               ))}
             </select>
+
+            <div className="inline-flex items-center gap-1.5">
+              <input
+                type="month"
+                aria-label="Filtrar por mes de cobro estimado"
+                value={filterMonth}
+                onChange={(e) => setFilterMonth(e.target.value)}
+                className="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs font-semibold bg-white dark:bg-slate-900"
+              />
+              {filterMonth && (
+                <button
+                  type="button"
+                  onClick={() => setFilterMonth("")}
+                  className="text-xs font-semibold text-blue-700 dark:text-blue-300 hover:underline px-1"
+                >
+                  Todos los meses
+                </button>
+              )}
+            </div>
 
             <div className="flex flex-wrap gap-1.5 ml-auto">
               {CLAIM_STATUSES.map((st) => (
@@ -373,9 +482,29 @@ export function InsuranceClaimsTab({
                 ) : (
                   filtered.map((c) => (
                     <tr key={c.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/70">
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3 space-y-1">
                         <p className="font-bold text-slate-900 dark:text-slate-100">{c.insurance_name}</p>
-                        <p className="text-[11px] text-slate-400">Período {c.period}</p>
+                        <p className="text-[11px] text-slate-400">Consumo: {formatMonthAR(c.period)}</p>
+                        {c.status !== "Cobrada" ? (
+                          <div className="flex items-center gap-1">
+                            <span className="text-[11px] font-semibold text-blue-700 dark:text-blue-300">
+                              Cobro:
+                            </span>
+                            <input
+                              type="month"
+                              value={c.expected_payment_month || ""}
+                              aria-label={`Mes estimado de cobro para ${c.patient_name}`}
+                              onChange={(e) => void updateClaimPaymentMonth(c.id, e.target.value)}
+                              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                            />
+                          </div>
+                        ) : (
+                          c.expected_payment_month && (
+                            <p className="text-[11px] text-emerald-700 dark:text-emerald-300 font-medium">
+                              Cobro est.: {formatMonthAR(c.expected_payment_month)}
+                            </p>
+                          )
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <p className="font-semibold text-slate-800 dark:text-slate-200">{c.patient_name}</p>

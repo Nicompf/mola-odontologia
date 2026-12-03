@@ -31,53 +31,67 @@ export async function PATCH(
         procedure_name: string;
         amount: number;
         status: string;
+        expected_payment_month: string;
       }>(itemId);
 
     if (!existing) {
       return Response.json({ error: "Orden no encontrada." }, { status: 404 });
     }
 
-    const nextStatus = String(body.status ?? existing.status);
-    const today = todayISO();
-    const obsReason =
-      nextStatus === "Observada"
-        ? String(body.observation_reason ?? "").trim()
-        : nextStatus === "Presentada"
-          ? ""
-          : undefined;
+    const nextExpectedMonth =
+      body.expected_payment_month !== undefined
+        ? String(body.expected_payment_month).trim()
+        : existing.expected_payment_month;
 
-    if (nextStatus === "Presentada") {
+    if (body.expected_payment_month !== undefined && body.status === undefined) {
       await db
-        .prepare(
-          "UPDATE insurance_claims SET status = ?, observation_reason = '', presented_at = ? WHERE id = ?"
-        )
-        .run(nextStatus, today, itemId);
-    } else if (nextStatus === "Observada") {
-      await db
-        .prepare("UPDATE insurance_claims SET status = ?, observation_reason = ? WHERE id = ?")
-        .run(nextStatus, obsReason ?? "Observada por auditoría", itemId);
-    } else if (nextStatus === "Cobrada") {
-      await db
-        .prepare("UPDATE insurance_claims SET status = ?, collected_at = ? WHERE id = ?")
-        .run(nextStatus, today, itemId);
+        .prepare("UPDATE insurance_claims SET expected_payment_month = ? WHERE id = ?")
+        .run(nextExpectedMonth, itemId);
     } else {
-      await db.prepare("UPDATE insurance_claims SET status = ? WHERE id = ?").run(nextStatus, itemId);
-    }
+      const nextStatus = String(body.status ?? existing.status);
+      const today = todayISO();
+      const obsReason =
+        nextStatus === "Observada"
+          ? String(body.observation_reason ?? "").trim()
+          : nextStatus === "Presentada"
+            ? ""
+            : undefined;
 
-    // Si pasa a Cobrada y se pidió registrar en caja
-    if (nextStatus === "Cobrada" && existing.status !== "Cobrada" && body.register_cash) {
-      await db
-        .prepare(`
-          INSERT INTO cash_movements (date, type, category, description, amount, payment_method, patient_id, insurance_id)
-          VALUES (?, 'ingreso', 'Liquidación Obra Social', ?, ?, 'Transferencia', ?, ?)
-        `)
-        .run(
-          todayISO(),
-          `${existing.insurance_name} - ${existing.patient_name} (${existing.procedure_name})`,
-          existing.amount,
-          existing.patient_id,
-          existing.insurance_id
-        );
+      if (nextStatus === "Presentada") {
+        await db
+          .prepare(
+            "UPDATE insurance_claims SET status = ?, observation_reason = '', presented_at = ?, expected_payment_month = ? WHERE id = ?"
+          )
+          .run(nextStatus, today, nextExpectedMonth, itemId);
+      } else if (nextStatus === "Observada") {
+        await db
+          .prepare("UPDATE insurance_claims SET status = ?, observation_reason = ?, expected_payment_month = ? WHERE id = ?")
+          .run(nextStatus, obsReason ?? "Observada por auditoría", nextExpectedMonth, itemId);
+      } else if (nextStatus === "Cobrada") {
+        await db
+          .prepare("UPDATE insurance_claims SET status = ?, collected_at = ?, expected_payment_month = ? WHERE id = ?")
+          .run(nextStatus, today, nextExpectedMonth, itemId);
+      } else {
+        await db
+          .prepare("UPDATE insurance_claims SET status = ?, expected_payment_month = ? WHERE id = ?")
+          .run(nextStatus, nextExpectedMonth, itemId);
+      }
+
+      // Si pasa a Cobrada y se pidió registrar en caja
+      if (nextStatus === "Cobrada" && existing.status !== "Cobrada" && body.register_cash) {
+        await db
+          .prepare(`
+            INSERT INTO cash_movements (date, type, category, description, amount, payment_method, patient_id, insurance_id)
+            VALUES (?, 'ingreso', 'Liquidación Obra Social', ?, ?, 'Transferencia', ?, ?)
+          `)
+          .run(
+            todayISO(),
+            `${existing.insurance_name} - ${existing.patient_name} (${existing.procedure_name})`,
+            existing.amount,
+            existing.patient_id,
+            existing.insurance_id
+          );
+      }
     }
 
     const claim = await db

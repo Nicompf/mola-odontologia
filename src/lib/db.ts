@@ -205,6 +205,7 @@ const SCHEMA_TABLES_SQL = `
     amount REAL NOT NULL,
     status TEXT NOT NULL DEFAULT 'Pendiente',
     period TEXT NOT NULL DEFAULT '',
+    expected_payment_month TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
     observation_reason TEXT NOT NULL DEFAULT '',
     presented_at TEXT NOT NULL DEFAULT '',
@@ -707,6 +708,7 @@ async function migrateSchema(db: AsyncDb) {
   await ensureColumn(db, "insurance_claims", "observation_reason", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, "insurance_claims", "presented_at", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, "insurance_claims", "collected_at", "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, "insurance_claims", "expected_payment_month", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, "appointments", "affiliate_number", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, "patients", "source", "TEXT NOT NULL DEFAULT 'Panel'");
   await db.exec(

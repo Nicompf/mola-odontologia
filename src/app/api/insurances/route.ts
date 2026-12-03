@@ -44,8 +44,8 @@ export async function POST(req: NextRequest) {
     const res = await db
       .prepare(`
         INSERT INTO insurance_claims (
-          insurance_id, patient_id, patient_name, procedure_code, procedure_name, amount, status, period, notes
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          insurance_id, patient_id, patient_name, procedure_code, procedure_name, amount, status, period, expected_payment_month, notes
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       .run(
         insuranceId,
@@ -56,6 +56,7 @@ export async function POST(req: NextRequest) {
         amount,
         String(body.status ?? "Pendiente"),
         String(body.period ?? todayISO().slice(0, 7)),
+        String(body.expected_payment_month ?? "").trim(),
         String(body.notes ?? "").trim()
       );
 
