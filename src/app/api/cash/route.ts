@@ -1,7 +1,8 @@
 import { connection, NextRequest } from "next/server";
-import { requireApiAuth } from "@/lib/auth-server";
+import { getAuthenticatedAdmin, requireApiAuth } from "@/lib/auth-server";
 import { getDb } from "@/lib/db";
 import { todayISO } from "@/lib/format";
+import { getClientIp, logAudit } from "@/lib/security";
 
 export async function GET(req: NextRequest) {
   await connection();
@@ -102,6 +103,15 @@ export async function POST(req: NextRequest) {
       WHERE c.id = ?
     `)
     .get(Number(res.lastInsertRowid));
+
+  const session = await getAuthenticatedAdmin();
+  await logAudit(
+    db,
+    session?.username ?? "panel",
+    "cash_movement_created",
+    `${type} ${category} $${amount} (${description})`,
+    getClientIp(req)
+  );
 
   return Response.json({ movement }, { status: 201 });
 }

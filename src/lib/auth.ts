@@ -1,7 +1,11 @@
 export const SESSION_COOKIE_NAME = "mola_session";
+export const SESSION_TTL_SECONDS = 60 * 60 * 24; // 24 horas
 
 const SESSION_SECRET =
-  process.env.AUTH_SECRET || "mola-odontologia-panel-secret-2026-local";
+  process.env.AUTH_SECRET ||
+  (process.env.TURSO_AUTH_TOKEN
+    ? `mola-session:${process.env.TURSO_AUTH_TOKEN}`
+    : "mola-odontologia-panel-secret-2026-local");
 
 function toHex(buffer: ArrayBuffer): string {
   return Array.from(new Uint8Array(buffer))
@@ -21,7 +25,7 @@ async function getHmacKey(): Promise<CryptoKey> {
 }
 
 export async function signSessionToken(username: string): Promise<string> {
-  const exp = Date.now() + 1000 * 60 * 60 * 24 * 7; // 7 días
+  const exp = Date.now() + SESSION_TTL_SECONDS * 1000;
   const payload = `${username}.${exp}`;
   const key = await getHmacKey();
   const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));

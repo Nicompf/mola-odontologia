@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { requireApiAuth } from "@/lib/auth-server";
+import { getAuthenticatedAdmin, requireApiAuth } from "@/lib/auth-server";
 import {
   parseBudgetOptions,
   resolveBudgetStatusAfterPaymentRevert,
@@ -7,6 +7,7 @@ import {
 } from "@/lib/budgets-shared";
 import { getDb } from "@/lib/db";
 import { todayISO } from "@/lib/format";
+import { getClientIp, logAudit } from "@/lib/security";
 
 export async function PATCH(
   req: NextRequest,
@@ -219,17 +220,30 @@ export async function PATCH(
     )
     .all(budgetId);
 
+  if (body.action === "revert_payment" || (body.payment_amount !== undefined && Number(body.payment_amount) > 0)) {
+    const session = await getAuthenticatedAdmin();
+    await logAudit(
+      db,
+      session?.username ?? "panel",
+      body.action === "revert_payment" ? "budget_payment_reverted" : "budget_payment_recorded",
+      `budget=${budgetId} (${existing.title}) amount=${body.payment_amount ?? "revert"}`,
+      getClientIp(req)
+    );
+  }
+
   return Response.json({ budget: { ...updated, items, payments } });
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   ctx: { params: Promise<{ id: string }> }
 ) {
   const authError = await requireApiAuth();
   if (authError) return authError;
   const { id } = await ctx.params;
   const db = await getDb();
+  const session = await getAuthenticatedAdmin();
   await db.prepare("DELETE FROM budgets WHERE id = ?").run(Number(id));
+  await logAudit(db, session?.username ?? "panel", "budget_deleted", `budget=${id}`, getClientIp(req));
   return Response.json({ ok: true });
 }

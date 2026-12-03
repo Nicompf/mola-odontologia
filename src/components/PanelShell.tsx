@@ -286,12 +286,12 @@ export function PanelShell({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Nueva contraseña (mín. 6 caracteres) *
+                  Nueva contraseña (mín. 8 caracteres) *
                 </label>
                 <input
                   type="password"
                   required
-                  minLength={6}
+                  minLength={8}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"

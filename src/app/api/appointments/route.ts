@@ -1,6 +1,10 @@
 import { connection, NextRequest } from "next/server";
 import { getAuthenticatedAdmin, requireApiAuth } from "@/lib/auth-server";
 import { getDb } from "@/lib/db";
+import { checkRateLimit, getClientIp, incrementRateLimit } from "@/lib/security";
+
+const PUBLIC_APPT_WINDOW_MS = 15 * 60 * 1000;
+const PUBLIC_APPT_MAX = 8;
 
 export async function GET(req: NextRequest) {
   await connection();
@@ -66,6 +70,18 @@ export async function POST(req: NextRequest) {
   }
 
   const db = await getDb();
+  if (!session) {
+    const ip = getClientIp(req);
+    const key = `appt:${ip}`;
+    const limit = await checkRateLimit(db, key, PUBLIC_APPT_MAX);
+    if (!limit.allowed) {
+      return Response.json(
+        { error: "Alcanzaste el límite temporal de solicitudes online. Intentá en unos minutos o escribinos por WhatsApp." },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } }
+      );
+    }
+    await incrementRateLimit(db, key, PUBLIC_APPT_WINDOW_MS);
+  }
   let patientId = session && body.patient_id ? Number(body.patient_id) : null;
   const insuranceName =
     coverageType === "Particular"

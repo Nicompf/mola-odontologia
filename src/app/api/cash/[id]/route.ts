@@ -1,10 +1,11 @@
 import { NextRequest } from "next/server";
-import { requireApiAuth } from "@/lib/auth-server";
+import { getAuthenticatedAdmin, requireApiAuth } from "@/lib/auth-server";
 import { resolveBudgetStatusAfterPaymentRevert } from "@/lib/budgets-shared";
 import { getDb } from "@/lib/db";
+import { getClientIp, logAudit } from "@/lib/security";
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   ctx: { params: Promise<{ id: string }> }
 ) {
   const authError = await requireApiAuth();
@@ -14,6 +15,7 @@ export async function DELETE(
   const db = await getDb();
 
   let revertedReceivable = false;
+  let auditSummary = `id=${movementId}`;
 
   await db.transaction(async (tx) => {
     const movement = await tx
@@ -30,6 +32,10 @@ export async function DELETE(
         budget_id: number | null;
         charge_id: number | null;
       }>(movementId);
+
+    if (movement) {
+      auditSummary = `id=${movement.id} ${movement.type} ${movement.category} $${movement.amount} (${movement.description})`;
+    }
 
     await tx.prepare("DELETE FROM cash_movements WHERE id = ?").run(movementId);
 
@@ -82,6 +88,15 @@ export async function DELETE(
       }
     }
   });
+
+  const session = await getAuthenticatedAdmin();
+  await logAudit(
+    db,
+    session?.username ?? "panel",
+    revertedReceivable ? "cash_payment_reverted" : "cash_movement_deleted",
+    auditSummary,
+    getClientIp(req)
+  );
 
   return Response.json({ ok: true, revertedReceivable });
 }
