@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Montserrat, Geist_Mono } from "next/font/google";
+import { getSiteUrl } from "@/lib/site";
 import "./globals.css";
 
 const montserrat = Montserrat({
@@ -14,9 +15,26 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Mola Odontología | Consultorio Odontológico & Gestión",
+  metadataBase: new URL(getSiteUrl()),
+  title: "Mola Odontología | Consultorio Odontológico en Villa Allende, Córdoba",
   description:
-    "Sitio web de Mola Odontología con turnos online, gestión de pacientes, presupuestos, caja, obras sociales y atención por WhatsApp.",
+    "Consultorio odontológico en Villa Allende, Córdoba. Turnos online, odontología general, cirugía e implantes, endodoncia, ortodoncia y atención por obras sociales y particular.",
+  keywords: [
+    "Mola Odontología",
+    "odontólogo Villa Allende",
+    "consultorio odontológico Córdoba",
+    "turnos odontología online",
+    "implantes dentales Villa Allende",
+    "ortodoncia Córdoba",
+  ],
+  openGraph: {
+    title: "Mola Odontología | Consultorio Odontológico",
+    description:
+      "Turnos online, odontología general, cirugía e implantes, endodoncia y ortodoncia en Villa Allende, Córdoba.",
+    locale: "es_AR",
+    type: "website",
+    siteName: "Mola Odontología",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
