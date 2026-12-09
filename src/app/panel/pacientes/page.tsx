@@ -176,6 +176,8 @@ export default function PacientesPage() {
   const [uploadingDocs, setUploadingDocs] = useState(false);
   const [uploadError, setUploadError] = useState("");
   const [previewDoc, setPreviewDoc] = useState<PatientDocument | null>(null);
+  const [confirmDeletePatientId, setConfirmDeletePatientId] = useState<number | null>(null);
+  const [deletingPatientId, setDeletingPatientId] = useState<number | null>(null);
 
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -326,6 +328,22 @@ export default function PacientesPage() {
     }
   }
 
+  async function handleDeletePatient(patientId: number) {
+    setDeletingPatientId(patientId);
+    try {
+      const res = await fetch(`/api/patients/${patientId}`, { method: "DELETE" });
+      if (res.ok) {
+        if (selectedDetail?.patient.id === patientId) {
+          setSelectedDetail(null);
+        }
+        setConfirmDeletePatientId(null);
+        await loadPatients();
+      }
+    } finally {
+      setDeletingPatientId(null);
+    }
+  }
+
   return (
     <PanelShell
       title="Pacientes e Historia Clínica"
@@ -436,6 +454,34 @@ export default function PacientesPage() {
                         {docsCount > 0 ? `${docsCount} arch.` : "Ficha"}
                       </span>
                     </button>
+                    {confirmDeletePatientId === pat.id ? (
+                      <div className="px-2 flex flex-col items-center justify-center gap-1 border-l border-slate-100 dark:border-slate-800 bg-rose-50/70 dark:bg-rose-950/30 shrink-0">
+                        <button
+                          type="button"
+                          disabled={deletingPatientId === pat.id}
+                          onClick={() => void handleDeletePatient(pat.id)}
+                          className="rounded-md bg-rose-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                        >
+                          {deletingPatientId === pat.id ? "..." : "Eliminar"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeletePatientId(null)}
+                          className="rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          No
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeletePatientId(pat.id)}
+                        title={`Eliminar a ${pat.full_name}`}
+                        className="px-2.5 flex items-center justify-center border-l border-slate-100 dark:border-slate-800 text-slate-400 hover:text-rose-600 hover:bg-rose-50/70 dark:hover:bg-rose-950/40 transition-colors shrink-0"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
                   </div>
                 );
               })

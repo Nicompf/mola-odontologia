@@ -1,6 +1,7 @@
 import { connection, NextRequest } from "next/server";
-import { requireApiAuth } from "@/lib/auth-server";
+import { getAuthenticatedAdmin, requireApiAuth } from "@/lib/auth-server";
 import { getDb } from "@/lib/db";
+import { getClientIp, logAudit } from "@/lib/security";
 
 export async function GET(
   _req: NextRequest,
@@ -150,13 +151,30 @@ export async function POST(
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   ctx: { params: Promise<{ id: string }> }
 ) {
   const authError = await requireApiAuth();
   if (authError) return authError;
   const { id } = await ctx.params;
+  const patientId = Number(id);
   const db = await getDb();
-  await db.prepare("DELETE FROM patients WHERE id = ?").run(Number(id));
+  const existing = await db
+    .prepare("SELECT id, full_name FROM patients WHERE id = ?")
+    .get<{ id: number; full_name: string }>(patientId);
+
+  if (!existing) {
+    return Response.json({ error: "Paciente no encontrado." }, { status: 404 });
+  }
+
+  await db.prepare("DELETE FROM patients WHERE id = ?").run(patientId);
+  const session = await getAuthenticatedAdmin();
+  await logAudit(
+    db,
+    session?.username ?? "panel",
+    "patient_deleted",
+    `patient=${patientId} (${existing.full_name})`,
+    getClientIp(req)
+  );
   return Response.json({ ok: true });
 }
