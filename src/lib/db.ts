@@ -444,7 +444,7 @@ async function seedIfEmpty(db: AsyncDb) {
       )
     ).lastInsertRowid;
     const p3 = (
-      await insertProf.run("Dra. Barbara Luciana", "Endodoncia", "", "")
+      await insertProf.run("Dra. Barbara Luciano", "Endodoncia", "", "")
     ).lastInsertRowid;
 
     const insertIns = tx.prepare(
@@ -573,7 +573,7 @@ async function seedIfEmpty(db: AsyncDb) {
     await insertAppt.run(pat1, "Camila Rodríguez", "1155551122", p1, "Dra. Lucrecia Moyano Pfister", today, "09:30", 30, "Limpieza y control", "OSDE", "Atendido", "Panel", "Todo ok");
     await insertAppt.run(pat2, "Joaquín Méndez", "1155553344", p1, "Dra. Lucrecia Moyano Pfister", today, "11:00", 45, "Control implante pieza 36", "Swiss Medical", "En sala", "Panel", "Trae radiografía");
     await insertAppt.run(pat3, "Sofía Pereyra", "1155557788", p2, "Dra. Agustina Benvenuto", today, "15:30", 30, "Control ortodoncia", "Galeno", "Confirmado", "WhatsApp", "Confirmó asistencia");
-    await insertAppt.run(pat4, "Mateo Giménez", "1155559900", p3, "Dra. Barbara Luciana", today, "17:00", 45, "Dolor molar / evaluación conducto", "Particular", "Pendiente", "Web", "Solicitó turno desde el sitio web");
+    await insertAppt.run(pat4, "Mateo Giménez", "1155559900", p3, "Dra. Barbara Luciano", today, "17:00", 45, "Dolor molar / evaluación conducto", "Particular", "Pendiente", "Web", "Solicitó turno desde el sitio web");
     await insertAppt.run(pat1, "Camila Rodríguez", "1155551122", p1, "Dra. Lucrecia Moyano Pfister", tomorrow, "10:30", 60, "Blanqueamiento LED sesión 1", "Particular", "Confirmado", "Panel", "");
 
     const insertBudget = tx.prepare(`
@@ -723,6 +723,12 @@ async function migrateSchema(db: AsyncDb) {
   );
   await db.exec(
     "UPDATE professionals SET specialty = 'General, Cirugía e Implantes' WHERE specialty = 'General, Cirugía e Implantes · Obras Sociales';"
+  );
+  await db.exec(
+    "UPDATE professionals SET name = 'Dra. Barbara Luciano' WHERE name = 'Dra. Barbara Luciana';"
+  );
+  await db.exec(
+    "UPDATE appointments SET professional_name = 'Dra. Barbara Luciano' WHERE professional_name = 'Dra. Barbara Luciana';"
   );
 
   const adminCnt = await db.prepare("SELECT COUNT(*) as cnt FROM admin_users").get<{ cnt: number }>();
