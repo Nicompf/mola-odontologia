@@ -493,7 +493,6 @@ export default function PacientesPage() {
             ) : (
               patients.map((pat) => {
                 const active = selectedDetail?.patient.id === pat.id;
-                const docsCount = Number(pat.docs_count ?? 0);
                 return (
                   <div
                     key={pat.id}
@@ -525,18 +524,16 @@ export default function PacientesPage() {
                       type="button"
                       onClick={() => openUploadModalFor({ id: pat.id, full_name: pat.full_name })}
                       title="Cargar ficha médica o estudios (imagen / PDF)"
-                      className="px-3 flex flex-col items-center justify-center gap-0.5 border-l border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-300 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/40 transition-colors shrink-0"
+                      className="w-[52px] flex flex-col items-center justify-center gap-0.5 border-l border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-300 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/40 transition-colors shrink-0"
                     >
                       <FileUp className="h-4 w-4" />
-                      <span className="text-[10px] font-semibold">
-                        {docsCount > 0 ? `${docsCount} arch.` : "Ficha"}
-                      </span>
+                      <span className="text-[10px] font-semibold">Ficha</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => openEditPatientModal(pat)}
                       title={`Editar a ${pat.full_name}`}
-                      className="px-2.5 flex flex-col items-center justify-center gap-0.5 border-l border-slate-100 dark:border-slate-800 text-slate-400 hover:text-blue-600 dark:hover:text-blue-300 hover:bg-blue-50/70 dark:hover:bg-blue-950/40 transition-colors shrink-0"
+                      className="w-[52px] flex flex-col items-center justify-center gap-0.5 border-l border-slate-100 dark:border-slate-800 text-slate-400 hover:text-blue-600 dark:hover:text-blue-300 hover:bg-blue-50/70 dark:hover:bg-blue-950/40 transition-colors shrink-0"
                     >
                       <Pencil className="h-3.5 w-3.5" />
                       <span className="text-[10px] font-semibold">Editar</span>
