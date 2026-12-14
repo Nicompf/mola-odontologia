@@ -836,15 +836,55 @@ function txFixedHelper(db: AsyncDb) {
   };
 }
 
-async function initDb(): Promise<AsyncDb> {
-  const tursoUrl =
+function resolveTursoConfig(): { url?: string; authToken?: string } {
+  const directUrl =
     process.env.TURSO_DATABASE_URL?.trim() ||
     process.env.TURSO_URL?.trim() ||
-    process.env.LIBSQL_URL?.trim();
-  const tursoToken =
+    process.env.LIBSQL_URL?.trim() ||
+    process.env.TURSO_DB_URL?.trim();
+  const dbUrlFallback = process.env.DATABASE_URL?.trim();
+
+  let url = directUrl;
+  if (!url && dbUrlFallback && (dbUrlFallback.startsWith("libsql://") || dbUrlFallback.includes(".turso.io"))) {
+    url = dbUrlFallback;
+  }
+  if (!url) {
+    for (const [k, v] of Object.entries(process.env)) {
+      const val = v?.trim();
+      if (
+        val &&
+        (k.endsWith("_TURSO_DATABASE_URL") || k.endsWith("_LIBSQL_URL") || k.endsWith("_DATABASE_URL")) &&
+        (val.startsWith("libsql://") || val.includes(".turso.io"))
+      ) {
+        url = val;
+        break;
+      }
+    }
+  }
+
+  let authToken =
     process.env.TURSO_AUTH_TOKEN?.trim() ||
     process.env.TURSO_TOKEN?.trim() ||
     process.env.LIBSQL_AUTH_TOKEN?.trim();
+  if (!authToken) {
+    for (const [k, v] of Object.entries(process.env)) {
+      const val = v?.trim();
+      if (val && (k.endsWith("_TURSO_AUTH_TOKEN") || k.endsWith("_LIBSQL_AUTH_TOKEN"))) {
+        authToken = val;
+        break;
+      }
+    }
+  }
+
+  return { url, authToken };
+}
+
+export function isUsingTurso(): boolean {
+  return Boolean(resolveTursoConfig().url);
+}
+
+async function initDb(): Promise<AsyncDb> {
+  const { url: tursoUrl, authToken: tursoToken } = resolveTursoConfig();
 
   let db: AsyncDb;
   if (tursoUrl) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   Eye,
@@ -10,6 +10,7 @@ import {
   Globe,
   MessageCircle,
   Paperclip,
+  Pencil,
   Plus,
   Search,
   Stethoscope,
@@ -146,11 +147,14 @@ interface Insurance {
 export default function PacientesPage() {
   const [patients, setPatients] = useState<Patient[]>([]);
   const [counts, setCounts] = useState({ total: 0, web: 0, panel: 0 });
+  const [ephemeralWarning, setEphemeralWarning] = useState(false);
   const [insurances, setInsurances] = useState<Insurance[]>([]);
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState<"Todos" | "Web" | "Panel">("Todos");
   const [selectedDetail, setSelectedDetail] = useState<PatientDetail | null>(null);
-  const [showNewModal, setShowNewModal] = useState(false);
+  const [showPatientModal, setShowPatientModal] = useState(false);
+  const [editingPatient, setEditingPatient] = useState<Patient | null>(null);
+  const [savingPatient, setSavingPatient] = useState(false);
 
   // Form nuevo paciente
   const [fullName, setFullName] = useState("");
@@ -181,19 +185,33 @@ export default function PacientesPage() {
 
   const [reloadTick, setReloadTick] = useState(0);
 
-  async function loadPatients() {
-    setReloadTick((n) => n + 1);
-  }
+  const fetchPatientsList = useCallback(async () => {
+    const params = new URLSearchParams();
+    if (search) params.set("q", search);
+    if (sourceFilter !== "Todos") params.set("source", sourceFilter);
+    const [pRes, iRes] = await Promise.all([
+      fetch(`/api/patients?${params.toString()}`, { cache: "no-store" }),
+      fetch("/api/insurances", { cache: "no-store" }),
+    ]);
+    const pData = await pRes.json();
+    const iData = await iRes.json();
+    setPatients(pData.patients ?? []);
+    if (pData.counts) {
+      setCounts(pData.counts);
+    }
+    setEphemeralWarning(Boolean(pData.ephemeralWarning));
+    setInsurances(iData.insurances ?? []);
+  }, [search, sourceFilter]);
 
   useEffect(() => {
     let cancelled = false;
-    async function fetchPatients() {
+    async function run() {
       const params = new URLSearchParams();
       if (search) params.set("q", search);
       if (sourceFilter !== "Todos") params.set("source", sourceFilter);
       const [pRes, iRes] = await Promise.all([
-        fetch(`/api/patients?${params.toString()}`),
-        fetch("/api/insurances"),
+        fetch(`/api/patients?${params.toString()}`, { cache: "no-store" }),
+        fetch("/api/insurances", { cache: "no-store" }),
       ]);
       const pData = await pRes.json();
       const iData = await iRes.json();
@@ -202,26 +220,70 @@ export default function PacientesPage() {
       if (pData.counts) {
         setCounts(pData.counts);
       }
+      setEphemeralWarning(Boolean(pData.ephemeralWarning));
       setInsurances(iData.insurances ?? []);
     }
-    void fetchPatients();
+    void run();
     return () => {
       cancelled = true;
     };
   }, [search, sourceFilter, reloadTick]);
 
+  async function loadPatients() {
+    setReloadTick((n) => n + 1);
+    await fetchPatientsList();
+  }
+
   async function openPatient(id: number) {
-    const res = await fetch(`/api/patients/${id}`);
+    const res = await fetch(`/api/patients/${id}`, { cache: "no-store" });
+    if (!res.ok) return;
     const data = await res.json();
     setSelectedDetail(data);
   }
 
-  async function createPatient(e: React.FormEvent) {
+  function resetPatientForm() {
+    setFullName("");
+    setDni("");
+    setPhone("");
+    setEmail("");
+    setBirthDate("");
+    setInsuranceId("");
+    setAffiliateNumber("");
+    setAllergies("");
+    setNotes("");
+  }
+
+  function openCreatePatientModal() {
+    setEditingPatient(null);
+    resetPatientForm();
+    setShowPatientModal(true);
+  }
+
+  function openEditPatientModal(pat: Patient) {
+    setConfirmDeletePatientId(null);
+    setEditingPatient(pat);
+    setFullName(pat.full_name ?? "");
+    setDni(pat.dni ?? "");
+    setPhone(pat.phone ?? "");
+    setEmail(pat.email ?? "");
+    setBirthDate(pat.birth_date ?? "");
+    setInsuranceId(pat.insurance_id ? String(pat.insurance_id) : "");
+    setAffiliateNumber(pat.affiliate_number ?? "");
+    setAllergies(pat.allergies ?? "");
+    setNotes(pat.notes ?? "");
+    setShowPatientModal(true);
+  }
+
+  function closePatientModal() {
+    setShowPatientModal(false);
+    setEditingPatient(null);
+  }
+
+  async function savePatient(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/patients", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    setSavingPatient(true);
+    try {
+      const payload = {
         full_name: fullName,
         dni,
         phone,
@@ -231,22 +293,30 @@ export default function PacientesPage() {
         affiliate_number: affiliateNumber,
         allergies,
         notes,
-      }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setShowNewModal(false);
-      setFullName("");
-      setDni("");
-      setPhone("");
-      setEmail("");
-      setBirthDate("");
-      setInsuranceId("");
-      setAffiliateNumber("");
-      setAllergies("");
-      setNotes("");
-      await loadPatients();
-      await openPatient(data.patient.id);
+      };
+      const res = editingPatient
+        ? await fetch(`/api/patients/${editingPatient.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          })
+        : await fetch("/api/patients", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+      if (res.ok) {
+        const data = await res.json();
+        const savedId = editingPatient?.id ?? data.patient?.id;
+        closePatientModal();
+        resetPatientForm();
+        await loadPatients();
+        if (savedId) {
+          await openPatient(savedId);
+        }
+      }
+    } finally {
+      setSavingPatient(false);
     }
   }
 
@@ -350,7 +420,7 @@ export default function PacientesPage() {
       subtitle="Fichas personales, cobertura médica, evolución dental y presupuestos"
       actions={
         <button
-          onClick={() => setShowNewModal(true)}
+          onClick={openCreatePatientModal}
           className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 shadow-sm"
         >
           <UserPlus className="h-4 w-4" />
@@ -358,6 +428,14 @@ export default function PacientesPage() {
         </button>
       }
     >
+      {ephemeralWarning && (
+        <div className="mb-4 rounded-2xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/60 px-4 py-3 text-xs font-semibold text-rose-800 dark:text-rose-200 flex items-start gap-2">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+          <span>
+            ATENCIÓN: Vercel no detectó <code>TURSO_DATABASE_URL</code> en Production y está usando un archivo temporal distinto por servidor. Por eso los pacientes y archivos pueden aparecer y desaparecer al recargar. Conectá tu base Turso a Production en Vercel y hacé Redeploy.
+          </span>
+        </div>
+      )}
       <div className="grid lg:grid-cols-12 gap-6 items-start">
         {/* Lista de pacientes */}
         <div className="lg:col-span-5 space-y-3">
@@ -453,6 +531,15 @@ export default function PacientesPage() {
                       <span className="text-[10px] font-semibold">
                         {docsCount > 0 ? `${docsCount} arch.` : "Ficha"}
                       </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditPatientModal(pat)}
+                      title={`Editar a ${pat.full_name}`}
+                      className="px-2.5 flex flex-col items-center justify-center gap-0.5 border-l border-slate-100 dark:border-slate-800 text-slate-400 hover:text-blue-600 dark:hover:text-blue-300 hover:bg-blue-50/70 dark:hover:bg-blue-950/40 transition-colors shrink-0"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span className="text-[10px] font-semibold">Editar</span>
                     </button>
                     {confirmDeletePatientId === pat.id ? (
                       <div className="px-2 flex flex-col items-center justify-center gap-1 border-l border-slate-100 dark:border-slate-800 bg-rose-50/70 dark:bg-rose-950/30 shrink-0">
@@ -791,20 +878,22 @@ export default function PacientesPage() {
         </div>
       </div>
 
-      {/* Modal Nuevo Paciente */}
-      {showNewModal && (
+      {/* Modal Nuevo / Editar Paciente */}
+      {showPatientModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-              <h2 className="font-bold text-lg text-slate-900 dark:text-slate-100">Registrar Nuevo Paciente</h2>
+              <h2 className="font-bold text-lg text-slate-900 dark:text-slate-100">
+                {editingPatient ? "Editar Paciente" : "Registrar Nuevo Paciente"}
+              </h2>
               <button
-                onClick={() => setShowNewModal(false)}
-                className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:bg-slate-800"
+                onClick={closePatientModal}
+                className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <form onSubmit={createPatient} className="space-y-3">
+            <form onSubmit={savePatient} className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -916,16 +1005,21 @@ export default function PacientesPage() {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowNewModal(false)}
+                  onClick={closePatientModal}
                   className="rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                  disabled={savingPatient}
+                  className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
                 >
-                  Guardar Paciente
+                  {savingPatient
+                    ? "Guardando..."
+                    : editingPatient
+                      ? "Guardar Cambios"
+                      : "Guardar Paciente"}
                 </button>
               </div>
             </form>

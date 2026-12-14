@@ -3,6 +3,10 @@ import { getAuthenticatedAdmin, requireApiAuth } from "@/lib/auth-server";
 import { getDb } from "@/lib/db";
 import { getClientIp, logAudit } from "@/lib/security";
 
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+};
+
 export async function GET(
   _req: NextRequest,
   ctx: { params: Promise<{ id: string }> }
@@ -42,7 +46,10 @@ export async function GET(
     )
     .all(patientId);
 
-  return Response.json({ patient, clinicalNotes, appointments, budgets, documents });
+  return Response.json(
+    { patient, clinicalNotes, appointments, budgets, documents },
+    { headers: NO_STORE_HEADERS }
+  );
 }
 
 export async function PATCH(
@@ -104,12 +111,22 @@ export async function PATCH(
 
   const patient = await db
     .prepare(`
-      SELECT p.*, i.name as insurance_name
+      SELECT p.*, i.name as insurance_name,
+        (SELECT COUNT(*) FROM patient_documents pd WHERE pd.patient_id = p.id) as docs_count
       FROM patients p
       LEFT JOIN insurances i ON i.id = p.insurance_id
       WHERE p.id = ?
     `)
     .get(patientId);
+
+  const session = await getAuthenticatedAdmin();
+  await logAudit(
+    db,
+    session?.username ?? "panel",
+    "patient_updated",
+    `patient=${patientId} (${String(body.full_name ?? existing.full_name).trim()})`,
+    getClientIp(req)
+  );
 
   return Response.json({ patient });
 }

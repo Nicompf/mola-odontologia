@@ -1,6 +1,10 @@
 import { connection, NextRequest } from "next/server";
 import { requireApiAuth } from "@/lib/auth-server";
-import { getDb } from "@/lib/db";
+import { getDb, isUsingTurso } from "@/lib/db";
+
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+};
 
 export async function GET(req: NextRequest) {
   await connection();
@@ -47,7 +51,14 @@ export async function GET(req: NextRequest) {
     `)
     .all(...params);
 
-  return Response.json({ patients: rows, counts });
+  return Response.json(
+    {
+      patients: rows,
+      counts,
+      ephemeralWarning: process.env.VERCEL === "1" && !isUsingTurso(),
+    },
+    { headers: NO_STORE_HEADERS }
+  );
 }
 
 export async function POST(req: NextRequest) {
