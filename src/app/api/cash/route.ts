@@ -67,9 +67,9 @@ export async function POST(req: NextRequest) {
   const amount = Number(body.amount ?? 0);
   const paymentMethod = String(body.payment_method ?? "Efectivo").trim();
 
-  if (!category || !description || amount <= 0) {
+  if (!Number.isFinite(amount) || amount <= 0) {
     return Response.json(
-      { error: "Completá categoría, descripción y un monto mayor a 0." },
+      { error: "Ingresá un monto mayor a 0." },
       { status: 400 }
     );
   }

@@ -1397,7 +1397,7 @@ export function MonthlyResultsTab({
                   key={cat.category}
                   className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-100 px-3 py-1.5 text-xs font-semibold text-rose-800 dark:text-rose-200"
                 >
-                  {cat.category}: {formatMoney(cat.total)}
+                  {cat.category || "Sin categoría"}: {formatMoney(cat.total)}
                 </span>
               ))}
             </div>
@@ -1419,8 +1419,10 @@ export function MonthlyResultsTab({
                   <tr key={ex.id}>
                     <td className="py-2.5 text-slate-500 dark:text-slate-400">{formatDateAR(ex.date)}</td>
                     <td className="py-2.5">
-                      <p className="font-semibold text-slate-800 dark:text-slate-200">{ex.description}</p>
-                      <p className="text-[11px] text-slate-400">{ex.category}</p>
+                      <p className="font-semibold text-slate-800 dark:text-slate-200">
+                        {ex.description || ex.category || "Egreso"}
+                      </p>
+                      <p className="text-[11px] text-slate-400">{ex.category || "Sin categoría"}</p>
                     </td>
                     <td className="py-2.5 text-slate-600 dark:text-slate-300">{ex.payment_method}</td>
                     <td className="py-2.5 text-right font-bold text-rose-700 dark:text-rose-300">

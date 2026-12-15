@@ -58,9 +58,9 @@ export async function PATCH(
         ? Number(body.professional_id)
         : existing.professional_id;
 
-  if (!nextCategory || !nextDescription || !Number.isFinite(nextAmount) || nextAmount <= 0) {
+  if (!Number.isFinite(nextAmount) || nextAmount <= 0) {
     return Response.json(
-      { error: "Completá categoría, descripción y un monto mayor a 0." },
+      { error: "Ingresá un monto mayor a 0." },
       { status: 400 }
     );
   }

@@ -312,10 +312,9 @@ export function DailyCashLedgerTab({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Categoría *
+                  Categoría <span className="font-normal text-slate-400">(opcional)</span>
                 </label>
                 <input
-                  required
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
@@ -341,10 +340,9 @@ export function DailyCashLedgerTab({
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                Descripción *
+                Descripción <span className="font-normal text-slate-400">(opcional)</span>
               </label>
               <input
-                required
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Ej. Consulta particular / Compra insumos"
@@ -452,11 +450,17 @@ export function DailyCashLedgerTab({
                         <StatusBadge value={m.type} />
                       </td>
                       <td className="px-4 py-3">
-                        <p className="font-semibold text-slate-900 dark:text-slate-100">{m.description}</p>
-                        <p className="text-slate-400">
-                          {m.category}
-                          {m.professional_name ? ` · ${m.professional_name}` : ""}
+                        <p className="font-semibold text-slate-900 dark:text-slate-100">
+                          {m.description ||
+                            m.category ||
+                            m.patient_name ||
+                            (m.type === "ingreso" ? "Ingreso en caja" : "Egreso en caja")}
                         </p>
+                        {(m.category || m.professional_name) && (
+                          <p className="text-slate-400">
+                            {[m.category, m.professional_name].filter(Boolean).join(" · ")}
+                          </p>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{m.payment_method}</td>
                       <td
@@ -591,10 +595,9 @@ export function DailyCashLedgerTab({
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                    Categoría *
+                    Categoría <span className="font-normal text-slate-400">(opcional)</span>
                   </label>
                   <input
-                    required
                     value={editCategory}
                     onChange={(e) => setEditCategory(e.target.value)}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
@@ -620,10 +623,9 @@ export function DailyCashLedgerTab({
 
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Descripción *
+                  Descripción <span className="font-normal text-slate-400">(opcional)</span>
                 </label>
                 <input
-                  required
                   value={editDescription}
                   onChange={(e) => setEditDescription(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
