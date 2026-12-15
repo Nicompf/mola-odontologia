@@ -110,8 +110,51 @@ function formatInstagramHandle(url: string): string {
   return last.startsWith("@") ? last : `@${last}`;
 }
 
-export function downloadBudgetPdf(budget: BudgetPdfData, clinic: BudgetClinicInfo) {
+const FONT_FILES = [
+  { file: "Montserrat-Regular.ttf", url: "/fonts/Montserrat-Regular.ttf", style: "normal" },
+  { file: "Montserrat-Bold.ttf", url: "/fonts/Montserrat-Bold.ttf", style: "bold" },
+  { file: "Montserrat-Italic.ttf", url: "/fonts/Montserrat-Italic.ttf", style: "italic" },
+] as const;
+
+let cachedFontData: Record<string, string> | null = null;
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function registerMontserratFont(doc: jsPDF): Promise<"Montserrat" | "helvetica"> {
+  try {
+    if (!cachedFontData) {
+      const entries = await Promise.all(
+        FONT_FILES.map(async ({ file, url }) => {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`No se pudo cargar ${file}`);
+          const buf = await res.arrayBuffer();
+          return [file, arrayBufferToBase64(buf)] as const;
+        })
+      );
+      cachedFontData = Object.fromEntries(entries);
+    }
+
+    for (const { file, style } of FONT_FILES) {
+      doc.addFileToVFS(file, cachedFontData[file]);
+      doc.addFont(file, "Montserrat", style);
+    }
+    return "Montserrat";
+  } catch {
+    return "helvetica";
+  }
+}
+
+export async function downloadBudgetPdf(budget: BudgetPdfData, clinic: BudgetClinicInfo) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const fontFamily = await registerMontserratFont(doc);
   const pageWidth = 210;
   const marginX = 18;
   const contentWidth = pageWidth - marginX * 2;
@@ -125,12 +168,12 @@ export function downloadBudgetPdf(budget: BudgetPdfData, clinic: BudgetClinicInf
     doc.setLineWidth(0.35);
     doc.line(marginX, fy, pageWidth - marginX, fy);
 
-    doc.setFont("helvetica", "bold");
+    doc.setFont(fontFamily, "bold");
     doc.setFontSize(9);
     doc.setTextColor(30, 41, 59);
     doc.text(`${clinic.address || "Mendoza 1889"} — ${clinic.city || "Villa Allende, Córdoba"}`, marginX, fy + 6);
 
-    doc.setFont("helvetica", "normal");
+    doc.setFont(fontFamily, "normal");
     doc.setFontSize(8.5);
     doc.setTextColor(51, 65, 85);
     doc.text(`Whatsapp: ${formatPhoneDisplay(clinic.phone_whatsapp)}`, marginX, fy + 11.5);
@@ -154,7 +197,7 @@ export function downloadBudgetPdf(budget: BudgetPdfData, clinic: BudgetClinicInf
     fontStyle: "normal" | "bold" | "italic" = "normal",
     fontSize = 9.5
   ) => {
-    doc.setFont("helvetica", fontStyle);
+    doc.setFont(fontFamily, fontStyle);
     doc.setFontSize(fontSize);
     const lines = doc.splitTextToSize(text, width) as string[];
     ensureSpace(lines.length * lineHeight + 2);
@@ -167,17 +210,17 @@ export function downloadBudgetPdf(budget: BudgetPdfData, clinic: BudgetClinicInf
   const payment = computeBudgetPaymentDetails(budget);
 
   // Header
-  doc.setFont("helvetica", "bold");
+  doc.setFont(fontFamily, "bold");
   doc.setFontSize(26);
   doc.setTextColor(36, 56, 86);
   doc.text("MOLA", marginX, y + 6);
 
-  doc.setFont("helvetica", "bold");
+  doc.setFont(fontFamily, "bold");
   doc.setFontSize(7.5);
   doc.setTextColor(71, 85, 105);
   doc.text("O D O N T O L O G Í A", marginX + 0.5, y + 10.5);
 
-  doc.setFont("helvetica", "italic");
+  doc.setFont(fontFamily, "italic");
   doc.setFontSize(10);
   doc.setTextColor(30, 41, 59);
   doc.text("Córdoba - Argentina", pageWidth - marginX, y + 4, { align: "right" });
@@ -202,10 +245,10 @@ export function downloadBudgetPdf(budget: BudgetPdfData, clinic: BudgetClinicInf
   ];
   doc.setFontSize(9.5);
   for (const [label, value] of metaRows) {
-    doc.setFont("helvetica", "bold");
+    doc.setFont(fontFamily, "bold");
     doc.setTextColor(15, 23, 42);
     doc.text(label, marginX, y);
-    doc.setFont("helvetica", "bold");
+    doc.setFont(fontFamily, "bold");
     doc.text(value, marginX + 34, y);
     y += 5.2;
   }
@@ -219,7 +262,7 @@ export function downloadBudgetPdf(budget: BudgetPdfData, clinic: BudgetClinicInf
   for (const group of phaseGroups) {
     ensureSpace(12);
     const heading = `${group.phase}:`;
-    doc.setFont("helvetica", "bold");
+    doc.setFont(fontFamily, "bold");
     doc.setFontSize(10);
     doc.setTextColor(15, 23, 42);
     doc.text(heading, marginX, y);
@@ -248,7 +291,7 @@ export function downloadBudgetPdf(budget: BudgetPdfData, clinic: BudgetClinicInf
   y += 1;
   ensureSpace(22);
   const payHeading = "Formas de pago:";
-  doc.setFont("helvetica", "bold");
+  doc.setFont(fontFamily, "bold");
   doc.setFontSize(10);
   doc.setTextColor(15, 23, 42);
   doc.text(payHeading, marginX, y);
@@ -311,7 +354,7 @@ export function downloadBudgetPdf(budget: BudgetPdfData, clinic: BudgetClinicInf
   y += 2.5;
   ensureSpace(26);
   const intHeading = "Interrupción o abandono del tratamiento:";
-  doc.setFont("helvetica", "bold");
+  doc.setFont(fontFamily, "bold");
   doc.setFontSize(9.2);
   doc.setTextColor(15, 23, 42);
   doc.text(intHeading, marginX, y);
@@ -329,7 +372,7 @@ export function downloadBudgetPdf(budget: BudgetPdfData, clinic: BudgetClinicInf
   doc.setLineDashPattern([1.5, 1.5], 0);
   doc.line(pageWidth - marginX - 50, y, pageWidth - marginX, y);
   doc.setLineDashPattern([], 0);
-  doc.setFont("helvetica", "normal");
+  doc.setFont(fontFamily, "normal");
   doc.setFontSize(8.5);
   doc.setTextColor(51, 65, 85);
   doc.text("Firma del paciente", pageWidth - marginX - 25, y + 4.5, { align: "center" });

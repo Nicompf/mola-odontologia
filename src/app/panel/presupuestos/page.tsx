@@ -536,7 +536,7 @@ export default function PresupuestosPage() {
                       Editar
                     </button>
                     <button
-                      onClick={() => downloadBudgetPdf(b, clinicInfo)}
+                      onClick={() => void downloadBudgetPdf(b, clinicInfo)}
                       className="inline-flex items-center gap-1 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 px-3 py-1.5 text-xs font-semibold hover:opacity-90"
                     >
                       <FileDown className="h-3.5 w-3.5" />
