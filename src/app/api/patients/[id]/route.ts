@@ -63,6 +63,44 @@ export async function PATCH(
   const body = await req.json();
   const db = await getDb();
 
+  if (body.kind === "clinical_note") {
+    const noteId = Number(body.note_id);
+    const procedureName = String(body.procedure_name ?? "").trim();
+    if (!noteId || !procedureName) {
+      return Response.json(
+        { error: "La prestación realizada es obligatoria." },
+        { status: 400 }
+      );
+    }
+
+    const existingNote = await db
+      .prepare("SELECT * FROM clinical_notes WHERE id = ? AND patient_id = ?")
+      .get<{ id: number }>(noteId, patientId);
+    if (!existingNote) {
+      return Response.json({ error: "Registro no encontrado." }, { status: 404 });
+    }
+
+    await db
+      .prepare(`
+        UPDATE clinical_notes
+        SET procedure_name = ?, procedure_code = ?, tooth = ?, surface = ?
+        WHERE id = ? AND patient_id = ?
+      `)
+      .run(
+        procedureName,
+        String(body.procedure_code ?? "").trim(),
+        String(body.tooth ?? "").trim(),
+        String(body.surface ?? "").trim(),
+        noteId,
+        patientId
+      );
+
+    const note = await db
+      .prepare("SELECT * FROM clinical_notes WHERE id = ?")
+      .get(noteId);
+    return Response.json({ note });
+  }
+
   const existing = await db
     .prepare("SELECT * FROM patients WHERE id = ?")
     .get<{
@@ -152,13 +190,15 @@ export async function POST(
   const db = await getDb();
   const res = await db
     .prepare(`
-      INSERT INTO clinical_notes (patient_id, professional_name, tooth, procedure_name, notes)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO clinical_notes (patient_id, professional_name, procedure_code, tooth, surface, procedure_name, notes)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
     `)
     .run(
       patientId,
       String(body.professional_name ?? "").trim(),
+      String(body.procedure_code ?? "").trim(),
       String(body.tooth ?? "").trim(),
+      String(body.surface ?? "").trim(),
       procedureName,
       String(body.notes ?? "").trim()
     );
@@ -178,7 +218,23 @@ export async function DELETE(
   if (authError) return authError;
   const { id } = await ctx.params;
   const patientId = Number(id);
+  const noteIdParam = req.nextUrl.searchParams.get("noteId");
   const db = await getDb();
+
+  if (noteIdParam) {
+    const noteId = Number(noteIdParam);
+    const existingNote = await db
+      .prepare("SELECT id FROM clinical_notes WHERE id = ? AND patient_id = ?")
+      .get<{ id: number }>(noteId, patientId);
+    if (!existingNote) {
+      return Response.json({ error: "Registro no encontrado." }, { status: 404 });
+    }
+    await db
+      .prepare("DELETE FROM clinical_notes WHERE id = ? AND patient_id = ?")
+      .run(noteId, patientId);
+    return Response.json({ ok: true });
+  }
+
   const existing = await db
     .prepare("SELECT id, full_name FROM patients WHERE id = ?")
     .get<{ id: number; full_name: string }>(patientId);

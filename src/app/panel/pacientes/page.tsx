@@ -129,7 +129,9 @@ interface PatientDetail {
   clinicalNotes: {
     id: number;
     professional_name: string;
+    procedure_code?: string;
     tooth: string;
+    surface?: string;
     procedure_name: string;
     notes: string;
     created_at: string;
@@ -182,10 +184,17 @@ export default function PacientesPage() {
   const [notes, setNotes] = useState("");
 
   // Form evolución clínica
-  const [tooth, setTooth] = useState("");
   const [procedureName, setProcedureName] = useState("");
-  const [profName, setProfName] = useState("Dra. Lucrecia Moyano Pfister");
-  const [clinicalNoteText, setClinicalNoteText] = useState("");
+  const [procedureCode, setProcedureCode] = useState("");
+  const [tooth, setTooth] = useState("");
+  const [toothSurface, setToothSurface] = useState("");
+  const [editingNoteId, setEditingNoteId] = useState<number | null>(null);
+  const [editNoteProcedureName, setEditNoteProcedureName] = useState("");
+  const [editNoteCode, setEditNoteCode] = useState("");
+  const [editNoteTooth, setEditNoteTooth] = useState("");
+  const [editNoteSurface, setEditNoteSurface] = useState("");
+  const [savingNoteId, setSavingNoteId] = useState<number | null>(null);
+  const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<number | null>(null);
 
   // Carga y visor de Ficha Médica (imágenes / PDF)
   const [uploadTarget, setUploadTarget] = useState<{ id: number; full_name: string } | null>(null);
@@ -260,6 +269,8 @@ export default function PacientesPage() {
   }
 
   async function openPatient(id: number) {
+    setEditingNoteId(null);
+    setConfirmDeleteNoteId(null);
     const res = await fetch(`/api/patients/${id}`, { cache: "no-store" });
     if (!res.ok) return;
     const data = await res.json();
@@ -463,17 +474,71 @@ export default function PacientesPage() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        tooth,
-        procedure_name: procedureName,
-        professional_name: profName,
-        notes: clinicalNoteText,
+        procedure_name: procedureName.trim(),
+        procedure_code: procedureCode.trim(),
+        tooth: tooth.trim(),
+        surface: toothSurface.trim(),
       }),
     });
     if (res.ok) {
-      setTooth("");
       setProcedureName("");
-      setClinicalNoteText("");
+      setProcedureCode("");
+      setTooth("");
+      setToothSurface("");
       await openPatient(selectedDetail.patient.id);
+    }
+  }
+
+  function startEditingClinicalNote(cn: PatientDetail["clinicalNotes"][number]) {
+    setConfirmDeleteNoteId(null);
+    setEditingNoteId(cn.id);
+    setEditNoteProcedureName(cn.procedure_name ?? "");
+    setEditNoteCode(cn.procedure_code ?? "");
+    setEditNoteTooth(cn.tooth ?? "");
+    setEditNoteSurface(cn.surface ?? "");
+  }
+
+  async function saveClinicalNoteEdit(noteId: number) {
+    if (!selectedDetail || !editNoteProcedureName.trim()) return;
+    setSavingNoteId(noteId);
+    try {
+      const res = await fetch(`/api/patients/${selectedDetail.patient.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "clinical_note",
+          note_id: noteId,
+          procedure_name: editNoteProcedureName.trim(),
+          procedure_code: editNoteCode.trim(),
+          tooth: editNoteTooth.trim(),
+          surface: editNoteSurface.trim(),
+        }),
+      });
+      if (res.ok) {
+        setEditingNoteId(null);
+        await openPatient(selectedDetail.patient.id);
+      }
+    } finally {
+      setSavingNoteId(null);
+    }
+  }
+
+  async function deleteClinicalNote(noteId: number) {
+    if (!selectedDetail) return;
+    setSavingNoteId(noteId);
+    try {
+      const res = await fetch(`/api/patients/${selectedDetail.patient.id}?noteId=${noteId}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setConfirmDeleteNoteId(null);
+        if (editingNoteId === noteId) {
+          setEditingNoteId(null);
+        }
+        await openPatient(selectedDetail.patient.id);
+      }
+    } finally {
+      setSavingNoteId(null);
     }
   }
 
@@ -895,26 +960,52 @@ export default function PacientesPage() {
                   </h3>
                 </div>
 
-                <form onSubmit={addClinicalNote} className="grid sm:grid-cols-12 gap-2.5">
-                  <input
-                    value={tooth}
-                    onChange={(e) => setTooth(e.target.value)}
-                    placeholder="Pieza (ej. 36)"
-                    className="sm:col-span-2 rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                  />
-                  <input
-                    required
-                    value={procedureName}
-                    onChange={(e) => setProcedureName(e.target.value)}
-                    placeholder="Prestación / Tratamiento realizado *"
-                    className="sm:col-span-5 rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                  />
-                  <input
-                    value={profName}
-                    onChange={(e) => setProfName(e.target.value)}
-                    placeholder="Profesional"
-                    className="sm:col-span-3 rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                  />
+                <form onSubmit={addClinicalNote} className="grid sm:grid-cols-12 gap-2.5 items-end">
+                  <div className="sm:col-span-4">
+                    <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                      Prestación realizada *
+                    </label>
+                    <input
+                      required
+                      value={procedureName}
+                      onChange={(e) => setProcedureName(e.target.value)}
+                      placeholder="Ej. Arreglo dental"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                      Código
+                    </label>
+                    <input
+                      value={procedureCode}
+                      onChange={(e) => setProcedureCode(e.target.value)}
+                      placeholder="Ej. 0201"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                      Diente
+                    </label>
+                    <input
+                      value={tooth}
+                      onChange={(e) => setTooth(e.target.value)}
+                      placeholder="Ej. 36"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                      Cara
+                    </label>
+                    <input
+                      value={toothSurface}
+                      onChange={(e) => setToothSurface(e.target.value)}
+                      placeholder="Ej. O / M / D"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                    />
+                  </div>
                   <button
                     type="submit"
                     className="sm:col-span-2 inline-flex items-center justify-center gap-1 rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700"
@@ -922,12 +1013,6 @@ export default function PacientesPage() {
                     <Plus className="h-3.5 w-3.5" />
                     Cargar
                   </button>
-                  <input
-                    value={clinicalNoteText}
-                    onChange={(e) => setClinicalNoteText(e.target.value)}
-                    placeholder="Detalle clínico, medicación o indicaciones para próxima sesión..."
-                    className="sm:col-span-12 rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                  />
                 </form>
 
                 <div className="space-y-2.5 pt-2">
@@ -937,18 +1022,142 @@ export default function PacientesPage() {
                     selectedDetail.clinicalNotes.map((cn) => (
                       <div
                         key={cn.id}
-                        className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 p-3 text-xs space-y-1"
+                        className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 p-3 text-xs space-y-2"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-bold text-slate-900 dark:text-slate-100">
-                            {cn.tooth ? `Pieza ${cn.tooth} — ` : ""}
-                            {cn.procedure_name}
-                          </span>
-                          <span className="text-slate-400">
-                            {formatDateAR(cn.created_at)} · {cn.professional_name}
-                          </span>
-                        </div>
-                        {cn.notes && <p className="text-slate-600 dark:text-slate-300">{cn.notes}</p>}
+                        {editingNoteId === cn.id ? (
+                          <div className="space-y-2">
+                            <div className="grid sm:grid-cols-12 gap-2">
+                              <div className="sm:col-span-5">
+                                <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                                  Prestación realizada *
+                                </label>
+                                <input
+                                  required
+                                  value={editNoteProcedureName}
+                                  onChange={(e) => setEditNoteProcedureName(e.target.value)}
+                                  className="w-full rounded-lg border border-blue-400 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                                />
+                              </div>
+                              <div className="sm:col-span-2">
+                                <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                                  Código
+                                </label>
+                                <input
+                                  value={editNoteCode}
+                                  onChange={(e) => setEditNoteCode(e.target.value)}
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                                />
+                              </div>
+                              <div className="sm:col-span-3">
+                                <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                                  Diente
+                                </label>
+                                <input
+                                  value={editNoteTooth}
+                                  onChange={(e) => setEditNoteTooth(e.target.value)}
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                                />
+                              </div>
+                              <div className="sm:col-span-2">
+                                <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                                  Cara
+                                </label>
+                                <input
+                                  value={editNoteSurface}
+                                  onChange={(e) => setEditNoteSurface(e.target.value)}
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                                />
+                              </div>
+                            </div>
+                            <div className="flex justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setEditingNoteId(null)}
+                                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                              >
+                                Cancelar
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingNoteId === cn.id || !editNoteProcedureName.trim()}
+                                onClick={() => void saveClinicalNoteEdit(cn.id)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                              >
+                                <Check className="h-3 w-3" />
+                                {savingNoteId === cn.id ? "Guardando..." : "Guardar"}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="space-y-1">
+                                <p className="font-bold text-slate-900 dark:text-slate-100">
+                                  {cn.procedure_name}
+                                </p>
+                                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                  {cn.procedure_code && (
+                                    <span className="rounded-md bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800/60 px-2 py-0.5 font-semibold text-blue-700 dark:text-blue-300">
+                                      Código: {cn.procedure_code}
+                                    </span>
+                                  )}
+                                  {cn.tooth && (
+                                    <span className="rounded-md bg-slate-200/80 dark:bg-slate-700 px-2 py-0.5 font-semibold text-slate-700 dark:text-slate-200">
+                                      Diente: {cn.tooth}
+                                    </span>
+                                  )}
+                                  {cn.surface && (
+                                    <span className="rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/60 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                                      Cara: {cn.surface}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="text-slate-400 mr-1">
+                                  {formatDateAR(cn.created_at)}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => startEditingClinicalNote(cn)}
+                                  title="Editar registro"
+                                  className="rounded-md p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-700 transition-colors"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                {confirmDeleteNoteId === cn.id ? (
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={savingNoteId === cn.id}
+                                      onClick={() => void deleteClinicalNote(cn.id)}
+                                      className="rounded-md bg-rose-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                                    >
+                                      Eliminar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteNoteId(null)}
+                                      className="rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300"
+                                    >
+                                      No
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteNoteId(cn.id)}
+                                    title="Eliminar registro"
+                                    className="rounded-md p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-slate-700 transition-colors"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            {cn.notes && <p className="text-slate-600 dark:text-slate-300">{cn.notes}</p>}
+                          </>
+                        )}
                       </div>
                     ))
                   )}

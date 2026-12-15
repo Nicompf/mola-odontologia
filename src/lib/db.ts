@@ -88,7 +88,9 @@ const SCHEMA_TABLES_SQL = `
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
     professional_name TEXT NOT NULL DEFAULT '',
+    procedure_code TEXT NOT NULL DEFAULT '',
     tooth TEXT NOT NULL DEFAULT '',
+    surface TEXT NOT NULL DEFAULT '',
     procedure_name TEXT NOT NULL,
     notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
@@ -720,6 +722,8 @@ async function migrateSchema(db: AsyncDb) {
   await ensureColumn(db, "appointments", "affiliate_number", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, "patients", "source", "TEXT NOT NULL DEFAULT 'Panel'");
   await ensureColumn(db, "patients", "insurance_plan", "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, "clinical_notes", "procedure_code", "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, "clinical_notes", "surface", "TEXT NOT NULL DEFAULT ''");
   await db.exec(
     "UPDATE patients SET source = 'Web' WHERE source = 'Panel' AND notes = 'Registrado desde turno online';"
   );
