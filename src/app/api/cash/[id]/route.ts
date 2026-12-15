@@ -2,7 +2,145 @@ import { NextRequest } from "next/server";
 import { getAuthenticatedAdmin, requireApiAuth } from "@/lib/auth-server";
 import { resolveBudgetStatusAfterPaymentRevert } from "@/lib/budgets-shared";
 import { getDb } from "@/lib/db";
+import { todayISO } from "@/lib/format";
 import { getClientIp, logAudit } from "@/lib/security";
+
+export async function PATCH(
+  req: NextRequest,
+  ctx: { params: Promise<{ id: string }> }
+) {
+  const authError = await requireApiAuth();
+  if (authError) return authError;
+  const { id } = await ctx.params;
+  const movementId = Number(id);
+  const body = await req.json();
+  const db = await getDb();
+
+  const existing = await db
+    .prepare("SELECT * FROM cash_movements WHERE id = ?")
+    .get<{
+      id: number;
+      date: string;
+      type: "ingreso" | "egreso";
+      category: string;
+      description: string;
+      amount: number;
+      payment_method: string;
+      patient_id: number | null;
+      budget_id: number | null;
+      charge_id: number | null;
+      claim_id: number | null;
+      insurance_id: number | null;
+      professional_id: number | null;
+    }>(movementId);
+
+  if (!existing) {
+    return Response.json({ error: "Movimiento no encontrado." }, { status: 404 });
+  }
+
+  const nextType: "ingreso" | "egreso" =
+    body.type === "egreso" ? "egreso" : body.type === "ingreso" ? "ingreso" : existing.type;
+  const nextDate = String(body.date ?? existing.date).trim().slice(0, 10) || todayISO();
+  const nextCategory = String(body.category ?? existing.category).trim();
+  const nextDescription = String(body.description ?? existing.description).trim();
+  const nextAmount = Number(body.amount ?? existing.amount);
+  const nextMethod = String(body.payment_method ?? existing.payment_method).trim() || "Efectivo";
+  const nextPatientId =
+    body.patient_id === null || body.patient_id === ""
+      ? null
+      : body.patient_id !== undefined
+        ? Number(body.patient_id)
+        : existing.patient_id;
+  const nextProfId =
+    body.professional_id === null || body.professional_id === ""
+      ? null
+      : body.professional_id !== undefined
+        ? Number(body.professional_id)
+        : existing.professional_id;
+
+  if (!nextCategory || !nextDescription || !Number.isFinite(nextAmount) || nextAmount <= 0) {
+    return Response.json(
+      { error: "Completá categoría, descripción y un monto mayor a 0." },
+      { status: 400 }
+    );
+  }
+
+  const deltaAmount = nextAmount - Number(existing.amount);
+
+  await db.transaction(async (tx) => {
+    await tx
+      .prepare(`
+        UPDATE cash_movements
+        SET date = ?, type = ?, category = ?, description = ?, amount = ?,
+            payment_method = ?, patient_id = ?, professional_id = ?
+        WHERE id = ?
+      `)
+      .run(
+        nextDate,
+        nextType,
+        nextCategory,
+        nextDescription,
+        nextAmount,
+        nextMethod,
+        nextPatientId,
+        nextProfId,
+        movementId
+      );
+
+    if (deltaAmount !== 0 && existing.type === "ingreso" && nextType === "ingreso") {
+      if (existing.budget_id) {
+        const budget = await tx
+          .prepare("SELECT id, paid_amount, total_amount, status FROM budgets WHERE id = ?")
+          .get<{ id: number; paid_amount: number; total_amount: number; status: string }>(
+            existing.budget_id
+          );
+        if (budget) {
+          const newPaid = Math.max(0, Number(budget.paid_amount) + deltaAmount);
+          const nextStatus = resolveBudgetStatusAfterPaymentRevert(
+            budget.status,
+            newPaid,
+            Number(budget.total_amount)
+          );
+          await tx
+            .prepare("UPDATE budgets SET paid_amount = ?, status = ? WHERE id = ?")
+            .run(newPaid, nextStatus, budget.id);
+        }
+      } else if (existing.charge_id) {
+        const charge = await tx
+          .prepare("SELECT id, paid_amount FROM patient_charges WHERE id = ?")
+          .get<{ id: number; paid_amount: number }>(existing.charge_id);
+        if (charge) {
+          const newPaid = Math.max(0, Number(charge.paid_amount) + deltaAmount);
+          await tx
+            .prepare("UPDATE patient_charges SET paid_amount = ? WHERE id = ?")
+            .run(newPaid, charge.id);
+        }
+      }
+    }
+  });
+
+  const movement = await db
+    .prepare(`
+      SELECT c.*, p.full_name as patient_name, i.name as insurance_name, pr.name as professional_name
+      FROM cash_movements c
+      LEFT JOIN patients p ON p.id = c.patient_id
+      LEFT JOIN insurances i ON i.id = c.insurance_id
+      LEFT JOIN professionals pr ON pr.id = c.professional_id
+      WHERE c.id = ?
+    `)
+    .get(movementId);
+
+  const session = await getAuthenticatedAdmin();
+  await logAudit(
+    db,
+    session?.username ?? "panel",
+    "cash_movement_updated",
+    `id=${movementId} ${nextDate} ${nextType} ${nextCategory} $${nextAmount} (${nextDescription})`,
+    getClientIp(req)
+  );
+
+  return Response.json({ movement });
+}
 
 export async function DELETE(
   req: NextRequest,

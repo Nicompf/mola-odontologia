@@ -60,6 +60,7 @@ export function MonthlyResultsTab({
   const [payingFee, setPayingFee] = useState<ProfessionalFeeRow | null>(null);
   const [feeAmount, setFeeAmount] = useState("");
   const [feeMethod, setFeeMethod] = useState<string>("Transferencia");
+  const [feeDate, setFeeDate] = useState("");
 
   const [showAddFixed, setShowAddFixed] = useState(false);
   const [fixedName, setFixedName] = useState("");
@@ -272,7 +273,7 @@ export function MonthlyResultsTab({
         professional_id: payingFee.id,
         amount: Number(feeAmount),
         payment_method: feeMethod,
-        date: data.today,
+        date: feeDate || data.today,
         description: `Liquidación honorarios ${selectedMonth || data.monthly.month} - ${payingFee.name}`,
       }),
     });
@@ -787,6 +788,7 @@ export function MonthlyResultsTab({
                           setFeeAmount(
                             String(pendingFee > 0 ? pendingFee : 50000)
                           );
+                          setFeeDate(data.today);
                         }}
                         className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
                       >
@@ -822,6 +824,17 @@ export function MonthlyResultsTab({
                 value={feeAmount}
                 onChange={(e) => setFeeAmount(e.target.value)}
                 className="rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs w-32"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Fecha
+              </label>
+              <input
+                type="date"
+                value={feeDate || data.today}
+                onChange={(e) => setFeeDate(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
               />
             </div>
             <div>

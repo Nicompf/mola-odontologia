@@ -100,6 +100,7 @@ export default function PresupuestosPage() {
   const [payBudget, setPayBudget] = useState<Budget | null>(null);
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState<string>("Transferencia");
+  const [payDate, setPayDate] = useState("");
   const [revertBudget, setRevertBudget] = useState<Budget | null>(null);
   const [revertingKey, setRevertingKey] = useState<number | "all" | null>(null);
   const [printBudget, setPrintBudget] = useState<Budget | null>(null);
@@ -299,6 +300,7 @@ export default function PresupuestosPage() {
       body: JSON.stringify({
         payment_amount: Number(payAmount),
         payment_method: payMethod,
+        payment_date: payDate || todayISO(),
       }),
     });
     if (res.ok) {
@@ -554,6 +556,7 @@ export default function PresupuestosPage() {
                         onClick={() => {
                           setPayBudget(b);
                           setPayAmount(String(balance));
+                          setPayDate(todayISO());
                         }}
                         className="inline-flex items-center gap-1 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
                       >
@@ -1145,21 +1148,35 @@ export default function PresupuestosPage() {
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Medio de pago
-                </label>
-                <select
-                  value={payMethod}
-                  onChange={(e) => setPayMethod(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white dark:bg-slate-900"
-                >
-                  {PAYMENT_METHODS.map((pm) => (
-                    <option key={pm} value={pm}>
-                      {pm}
-                    </option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Fecha de pago
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={payDate}
+                    onChange={(e) => setPayDate(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Medio de pago
+                  </label>
+                  <select
+                    value={payMethod}
+                    onChange={(e) => setPayMethod(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white dark:bg-slate-900"
+                  >
+                    {PAYMENT_METHODS.map((pm) => (
+                      <option key={pm} value={pm}>
+                        {pm}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button

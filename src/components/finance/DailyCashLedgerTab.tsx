@@ -5,14 +5,16 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   CreditCard,
+  Pencil,
   Plus,
   RotateCcw,
   Trash2,
   Wallet,
+  X,
 } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
 import { formatDateAR, formatMoney, PAYMENT_METHODS } from "@/lib/format";
-import { FinancePayload, ProfessionalFeeRow } from "./types";
+import { CashMovement, FinancePayload, ProfessionalFeeRow } from "./types";
 
 export function DailyCashLedgerTab({
   data,
@@ -29,6 +31,7 @@ export function DailyCashLedgerTab({
 }) {
   // Form Caja Diaria
   const [type, setType] = useState<"ingreso" | "egreso">("ingreso");
+  const [movDate, setMovDate] = useState("");
   const [category, setCategory] = useState("Consulta / Coseguro");
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
@@ -36,15 +39,30 @@ export function DailyCashLedgerTab({
   const [movPatientId, setMovPatientId] = useState("");
   const [movProfId, setMovProfId] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [feedback, setFeedback] = useState("");
+  const [feedback, setFeedback] = useState<{ text: string; targetDate?: string } | null>(null);
+
+  // Modal editar movimiento
+  const [editingMov, setEditingMov] = useState<CashMovement | null>(null);
+  const [editType, setEditType] = useState<"ingreso" | "egreso">("ingreso");
+  const [editDate, setEditDate] = useState("");
+  const [editCategory, setEditCategory] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editAmount, setEditAmount] = useState("");
+  const [editMethod, setEditMethod] = useState<string>("Efectivo");
+  const [editPatientId, setEditPatientId] = useState("");
+  const [editProfId, setEditProfId] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
 
   async function addCashMovement(e: React.FormEvent) {
     e.preventDefault();
+    setFeedback(null);
+    const activeDay = selectedDate || data.today;
+    const effectiveDate = movDate || activeDay;
     const res = await fetch("/api/cash", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        date: selectedDate || data.today,
+        date: effectiveDate,
         type,
         category,
         description,
@@ -57,12 +75,67 @@ export function DailyCashLedgerTab({
     if (res.ok) {
       setDescription("");
       setAmount("");
+      if (effectiveDate !== activeDay) {
+        setFeedback({
+          text: `Movimiento registrado en la fecha ${formatDateAR(effectiveDate)}.`,
+          targetDate: effectiveDate,
+        });
+      }
       await onRefresh();
     }
   }
 
+  function openEditMovement(m: CashMovement) {
+    setEditingMov(m);
+    setEditType(m.type);
+    setEditDate(m.date || selectedDate || data.today);
+    setEditCategory(m.category);
+    setEditDescription(m.description);
+    setEditAmount(String(m.amount));
+    setEditMethod(m.payment_method);
+    setEditPatientId(m.patient_id ? String(m.patient_id) : "");
+    setEditProfId(m.professional_id ? String(m.professional_id) : "");
+  }
+
+  async function saveMovementEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingMov) return;
+    setSavingEdit(true);
+    setFeedback(null);
+    const activeDay = selectedDate || data.today;
+    const effectiveDate = editDate || activeDay;
+    try {
+      const res = await fetch(`/api/cash/${editingMov.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          date: effectiveDate,
+          type: editType,
+          category: editCategory,
+          description: editDescription,
+          amount: Number(editAmount),
+          payment_method: editMethod,
+          patient_id: editPatientId ? Number(editPatientId) : null,
+          professional_id: editProfId ? Number(editProfId) : null,
+        }),
+      });
+      if (res.ok) {
+        setEditingMov(null);
+        if (effectiveDate !== activeDay) {
+          setFeedback({
+            text: `Movimiento actualizado y movido al ${formatDateAR(effectiveDate)}.`,
+            targetDate: effectiveDate,
+          });
+        }
+        await onRefresh();
+      }
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
   async function deleteMovement(id: number, isRevert = false) {
-    setFeedback("");
+    setFeedback(null);
     setBusyId(id);
     try {
       const res = await fetch(`/api/cash/${id}`, { method: "DELETE" });
@@ -72,11 +145,11 @@ export function DailyCashLedgerTab({
           revertedClaim?: boolean;
         };
         if (result.revertedClaim && !result.revertedReceivable) {
-          setFeedback("Cobro revertido correctamente.");
+          setFeedback({ text: "Cobro revertido correctamente." });
         } else if (isRevert || result.revertedReceivable || result.revertedClaim) {
-          setFeedback(
-            "Cobro revertido: el saldo volvió a figurar como pendiente de cobro."
-          );
+          setFeedback({
+            text: "Cobro revertido: el saldo volvió a figurar como pendiente de cobro.",
+          });
         }
         await onRefresh();
       }
@@ -173,14 +246,28 @@ export function DailyCashLedgerTab({
 
         {feedback && (
           <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-2.5 text-xs font-semibold text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2">
-            <span>{feedback}</span>
-            <button
-              type="button"
-              onClick={() => setFeedback("")}
-              className="text-amber-700 dark:text-amber-300 hover:underline"
-            >
-              Cerrar
-            </button>
+            <span>{feedback.text}</span>
+            <div className="flex items-center gap-3 shrink-0">
+              {feedback.targetDate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDateChange(feedback.targetDate!);
+                    setFeedback(null);
+                  }}
+                  className="underline font-bold text-blue-700 dark:text-blue-300"
+                >
+                  Ver ese día
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setFeedback(null)}
+                className="text-amber-700 dark:text-amber-300 hover:underline"
+              >
+                Cerrar
+              </button>
+            </div>
           </div>
         )}
 
@@ -302,18 +389,32 @@ export function DailyCashLedgerTab({
               </div>
             </div>
 
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                Importe ($) *
-              </label>
-              <input
-                type="number"
-                required
-                min={1}
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold"
-              />
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  {type === "ingreso" ? "Fecha de cobro *" : "Fecha de pago *"}
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={movDate || selectedDate || data.today}
+                  onChange={(e) => setMovDate(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Importe ($) *
+                </label>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold"
+                />
+              </div>
             </div>
 
             <button
@@ -321,7 +422,7 @@ export function DailyCashLedgerTab({
               className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 py-2.5 text-xs font-semibold text-white hover:bg-blue-700"
             >
               <Plus className="h-4 w-4" />
-              Registrar en Caja del Día
+              Registrar Movimiento
             </button>
           </form>
 
@@ -389,6 +490,15 @@ export function DailyCashLedgerTab({
                           <button
                             type="button"
                             disabled={busyId === m.id}
+                            onClick={() => openEditMovement(m)}
+                            className="p-1 text-slate-400 hover:text-blue-600 disabled:opacity-50"
+                            title="Editar movimiento"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === m.id}
                             onClick={() => void deleteMovement(m.id)}
                             className="p-1 text-slate-400 hover:text-rose-600 disabled:opacity-50"
                             title="Eliminar movimiento"
@@ -405,6 +515,178 @@ export function DailyCashLedgerTab({
           </div>
         </div>
       </section>
+
+      {/* Modal Editar Movimiento */}
+      {editingMov && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <h2 className="font-bold text-base text-slate-900 dark:text-slate-100">
+                Editar Movimiento en Caja
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditingMov(null)}
+                className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={saveMovementEdit} className="space-y-3">
+              {!(editingMov.budget_id || editingMov.charge_id || editingMov.claim_id) && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditType("ingreso")}
+                    className={`rounded-xl py-2 text-xs font-semibold border ${
+                      editType === "ingreso"
+                        ? "bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500 text-emerald-800 dark:text-emerald-200"
+                        : "border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300"
+                    }`}
+                  >
+                    + Ingreso
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditType("egreso")}
+                    className={`rounded-xl py-2 text-xs font-semibold border ${
+                      editType === "egreso"
+                        ? "bg-rose-50 dark:bg-rose-950/60 border-rose-500 text-rose-800 dark:text-rose-200"
+                        : "border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300"
+                    }`}
+                  >
+                    - Egreso
+                  </button>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    {editType === "ingreso" ? "Fecha de cobro *" : "Fecha de pago *"}
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={editDate}
+                    onChange={(e) => setEditDate(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Importe ($) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    value={editAmount}
+                    onChange={(e) => setEditAmount(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Categoría *
+                  </label>
+                  <input
+                    required
+                    value={editCategory}
+                    onChange={(e) => setEditCategory(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Medio
+                  </label>
+                  <select
+                    value={editMethod}
+                    onChange={(e) => setEditMethod(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white dark:bg-slate-900"
+                  >
+                    {PAYMENT_METHODS.map((pm) => (
+                      <option key={pm} value={pm}>
+                        {pm}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Descripción *
+                </label>
+                <input
+                  required
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Paciente (opcional)
+                  </label>
+                  <select
+                    value={editPatientId}
+                    onChange={(e) => setEditPatientId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs bg-white dark:bg-slate-900"
+                  >
+                    <option value="">-- Ninguno --</option>
+                    {data.patients.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.full_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Profesional (opcional)
+                  </label>
+                  <select
+                    value={editProfId}
+                    onChange={(e) => setEditProfId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs bg-white dark:bg-slate-900"
+                  >
+                    <option value="">-- Ninguno --</option>
+                    {professionals.map((pr) => (
+                      <option key={pr.id} value={pr.id}>
+                        {pr.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingMov(null)}
+                  className="rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {savingEdit ? "Guardando..." : "Guardar Cambios"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
