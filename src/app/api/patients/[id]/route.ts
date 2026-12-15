@@ -20,7 +20,7 @@ export async function GET(
 
   const patient = await db
     .prepare(`
-      SELECT p.*, i.name as insurance_name
+      SELECT p.*, i.name as insurance_name, i.plan as insurance_catalog_plan
       FROM patients p
       LEFT JOIN insurances i ON i.id = p.insurance_id
       WHERE p.id = ?
@@ -72,6 +72,7 @@ export async function PATCH(
       email: string;
       birth_date: string;
       insurance_id: number | null;
+      insurance_plan: string;
       affiliate_number: string;
       allergies: string;
       notes: string;
@@ -88,6 +89,7 @@ export async function PATCH(
       email = ?,
       birth_date = ?,
       insurance_id = ?,
+      insurance_plan = ?,
       affiliate_number = ?,
       allergies = ?,
       notes = ?
@@ -103,6 +105,7 @@ export async function PATCH(
       : body.insurance_id !== undefined
         ? Number(body.insurance_id)
         : existing.insurance_id,
+    String(body.insurance_plan ?? existing.insurance_plan ?? "").trim(),
     String(body.affiliate_number ?? existing.affiliate_number).trim(),
     String(body.allergies ?? existing.allergies).trim(),
     String(body.notes ?? existing.notes).trim(),
@@ -111,7 +114,7 @@ export async function PATCH(
 
   const patient = await db
     .prepare(`
-      SELECT p.*, i.name as insurance_name,
+      SELECT p.*, i.name as insurance_name, i.plan as insurance_catalog_plan,
         (SELECT COUNT(*) FROM patient_documents pd WHERE pd.patient_id = p.id) as docs_count
       FROM patients p
       LEFT JOIN insurances i ON i.id = p.insurance_id

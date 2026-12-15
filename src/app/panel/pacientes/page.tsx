@@ -33,11 +33,22 @@ interface Patient {
   birth_date: string;
   insurance_id: number | null;
   insurance_name: string | null;
+  insurance_plan?: string;
+  insurance_catalog_plan?: string | null;
   affiliate_number: string;
   allergies: string;
   notes: string;
   source?: string;
   docs_count?: number;
+}
+
+function formatPatientInsurance(pat: Patient): string {
+  const base = pat.insurance_name?.trim() || "";
+  const plan = pat.insurance_plan?.trim() || pat.insurance_catalog_plan?.trim() || "";
+  if (!base && !plan) return "Particular";
+  if (!base) return plan;
+  if (!plan) return base;
+  return plan.toLowerCase().includes(base.toLowerCase()) ? plan : `${base} ${plan}`;
 }
 
 interface PatientDocument {
@@ -143,6 +154,7 @@ interface PatientDetail {
 interface Insurance {
   id: number;
   name: string;
+  plan?: string;
 }
 
 export default function PacientesPage() {
@@ -164,6 +176,7 @@ export default function PacientesPage() {
   const [email, setEmail] = useState("");
   const [birthDate, setBirthDate] = useState("");
   const [insuranceId, setInsuranceId] = useState("");
+  const [insurancePlan, setInsurancePlan] = useState("");
   const [affiliateNumber, setAffiliateNumber] = useState("");
   const [allergies, setAllergies] = useState("");
   const [notes, setNotes] = useState("");
@@ -187,9 +200,11 @@ export default function PacientesPage() {
   // Gestión rápida de Obras Sociales desde el modal de paciente
   const [manageInsurancesOpen, setManageInsurancesOpen] = useState(false);
   const [newInsuranceName, setNewInsuranceName] = useState("");
+  const [newInsurancePlan, setNewInsurancePlan] = useState("");
   const [savingInsurance, setSavingInsurance] = useState(false);
   const [editingInsuranceId, setEditingInsuranceId] = useState<number | null>(null);
   const [editingInsuranceName, setEditingInsuranceName] = useState("");
+  const [editingInsurancePlan, setEditingInsurancePlan] = useState("");
   const [confirmDeleteInsuranceId, setConfirmDeleteInsuranceId] = useState<number | null>(null);
   const [insuranceError, setInsuranceError] = useState("");
 
@@ -258,6 +273,7 @@ export default function PacientesPage() {
     setEmail("");
     setBirthDate("");
     setInsuranceId("");
+    setInsurancePlan("");
     setAffiliateNumber("");
     setAllergies("");
     setNotes("");
@@ -278,6 +294,7 @@ export default function PacientesPage() {
     setEmail(pat.email ?? "");
     setBirthDate(pat.birth_date ?? "");
     setInsuranceId(pat.insurance_id ? String(pat.insurance_id) : "");
+    setInsurancePlan(pat.insurance_plan ?? "");
     setAffiliateNumber(pat.affiliate_number ?? "");
     setAllergies(pat.allergies ?? "");
     setNotes(pat.notes ?? "");
@@ -290,13 +307,16 @@ export default function PacientesPage() {
     setManageInsurancesOpen(false);
     setEditingInsuranceId(null);
     setEditingInsuranceName("");
+    setEditingInsurancePlan("");
     setConfirmDeleteInsuranceId(null);
     setNewInsuranceName("");
+    setNewInsurancePlan("");
     setInsuranceError("");
   }
 
   async function handleAddInsurance() {
     const trimmed = newInsuranceName.trim();
+    const trimmedPlan = newInsurancePlan.trim();
     if (!trimmed) {
       setInsuranceError("Escribí el nombre de la obra social.");
       return;
@@ -307,7 +327,7 @@ export default function PacientesPage() {
       const res = await fetch("/api/insurances", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: trimmed }),
+        body: JSON.stringify({ name: trimmed, plan: trimmedPlan }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -317,8 +337,12 @@ export default function PacientesPage() {
       if (data.insurance) {
         setInsurances((prev) => [...prev, data.insurance]);
         setInsuranceId(String(data.insurance.id));
+        if (trimmedPlan) {
+          setInsurancePlan(trimmedPlan);
+        }
       }
       setNewInsuranceName("");
+      setNewInsurancePlan("");
       await loadPatients();
     } finally {
       setSavingInsurance(false);
@@ -327,6 +351,7 @@ export default function PacientesPage() {
 
   async function handleSaveInsuranceEdit(id: number) {
     const trimmed = editingInsuranceName.trim();
+    const trimmedPlan = editingInsurancePlan.trim();
     if (!trimmed) {
       setInsuranceError("El nombre de la obra social no puede quedar vacío.");
       return;
@@ -337,7 +362,7 @@ export default function PacientesPage() {
       const res = await fetch(`/api/insurances/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: trimmed }),
+        body: JSON.stringify({ name: trimmed, plan: trimmedPlan }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -351,6 +376,7 @@ export default function PacientesPage() {
       }
       setEditingInsuranceId(null);
       setEditingInsuranceName("");
+      setEditingInsurancePlan("");
       await loadPatients();
       if (selectedDetail) {
         await openPatient(selectedDetail.patient.id);
@@ -399,6 +425,7 @@ export default function PacientesPage() {
         email,
         birth_date: birthDate,
         insurance_id: insuranceId ? Number(insuranceId) : null,
+        insurance_plan: insurancePlan,
         affiliate_number: affiliateNumber,
         allergies,
         notes,
@@ -621,7 +648,7 @@ export default function PacientesPage() {
                         <div className="flex items-center gap-1.5 shrink-0">
                           {renderOriginBadge(pat.source)}
                           <span className="text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-2 py-0.5 rounded-full">
-                            {pat.insurance_name ?? "Particular"}
+                            {formatPatientInsurance(pat)}
                           </span>
                         </div>
                       </div>
@@ -722,9 +749,9 @@ export default function PacientesPage() {
 
                 <div className="grid sm:grid-cols-3 gap-3 text-xs bg-slate-50 dark:bg-slate-800/70 p-3.5 rounded-xl">
                   <div>
-                    <span className="text-slate-500 dark:text-slate-400 block">Obra Social</span>
+                    <span className="text-slate-500 dark:text-slate-400 block">Obra Social / Plan</span>
                     <span className="font-semibold text-slate-900 dark:text-slate-100">
-                      {selectedDetail.patient.insurance_name ?? "Particular"}
+                      {formatPatientInsurance(selectedDetail.patient)}
                     </span>
                   </div>
                   <div>
@@ -1067,24 +1094,34 @@ export default function PacientesPage() {
                   </div>
                   <select
                     value={insuranceId}
-                    onChange={(e) => setInsuranceId(e.target.value)}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setInsuranceId(nextId);
+                      if (!nextId) {
+                        setInsurancePlan("");
+                      } else if (!insurancePlan.trim()) {
+                        const matched = insurances.find((item) => String(item.id) === nextId);
+                        if (matched?.plan) setInsurancePlan(matched.plan);
+                      }
+                    }}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white dark:bg-slate-900"
                   >
                     <option value="">Particular</option>
                     {insurances.map((ins) => (
                       <option key={ins.id} value={ins.id}>
-                        {ins.name}
+                        {ins.plan ? `${ins.name} (${ins.plan})` : ins.name}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    N° Afiliado
+                    Plan <span className="font-normal text-slate-400">(opcional)</span>
                   </label>
                   <input
-                    value={affiliateNumber}
-                    onChange={(e) => setAffiliateNumber(e.target.value)}
+                    value={insurancePlan}
+                    onChange={(e) => setInsurancePlan(e.target.value)}
+                    placeholder="Ej. 1300, 210, 4500..."
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                   />
                 </div>
@@ -1101,7 +1138,7 @@ export default function PacientesPage() {
                     </span>
                   </div>
 
-                  <div className="flex gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                     <input
                       type="text"
                       value={newInsuranceName}
@@ -1112,14 +1149,27 @@ export default function PacientesPage() {
                           void handleAddInsurance();
                         }
                       }}
-                      placeholder="Nueva obra social (ej. OMINT, APROSS...)"
-                      className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+                      placeholder="Obra social (ej. OMINT)"
+                      className="sm:col-span-5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={newInsurancePlan}
+                      onChange={(e) => setNewInsurancePlan(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void handleAddInsurance();
+                        }
+                      }}
+                      placeholder="Plan (ej. 1300)"
+                      className="sm:col-span-4 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
                     />
                     <button
                       type="button"
                       disabled={savingInsurance}
                       onClick={() => void handleAddInsurance()}
-                      className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 shrink-0"
+                      className="sm:col-span-3 inline-flex items-center justify-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       Agregar
@@ -1133,14 +1183,14 @@ export default function PacientesPage() {
                   )}
 
                   {insurances.length > 0 && (
-                    <div className="max-h-36 overflow-y-auto divide-y divide-slate-200/70 dark:divide-slate-700/70 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+                    <div className="max-h-40 overflow-y-auto divide-y divide-slate-200/70 dark:divide-slate-700/70 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
                       {insurances.map((ins) => (
                         <div
                           key={ins.id}
                           className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs"
                         >
                           {editingInsuranceId === ins.id ? (
-                            <>
+                            <div className="flex-1 flex flex-wrap items-center gap-1.5">
                               <input
                                 type="text"
                                 value={editingInsuranceName}
@@ -1152,17 +1202,36 @@ export default function PacientesPage() {
                                   } else if (e.key === "Escape") {
                                     setEditingInsuranceId(null);
                                     setEditingInsuranceName("");
+                                    setEditingInsurancePlan("");
                                   }
                                 }}
+                                placeholder="Nombre"
                                 autoFocus
-                                className="flex-1 rounded-md border border-blue-400 bg-white dark:bg-slate-950 px-2 py-1 text-xs"
+                                className="flex-1 min-w-[110px] rounded-md border border-blue-400 bg-white dark:bg-slate-950 px-2 py-1 text-xs"
+                              />
+                              <input
+                                type="text"
+                                value={editingInsurancePlan}
+                                onChange={(e) => setEditingInsurancePlan(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    void handleSaveInsuranceEdit(ins.id);
+                                  } else if (e.key === "Escape") {
+                                    setEditingInsuranceId(null);
+                                    setEditingInsuranceName("");
+                                    setEditingInsurancePlan("");
+                                  }
+                                }}
+                                placeholder="Plan (ej. 1300)"
+                                className="w-28 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs"
                               />
                               <div className="flex items-center gap-1 shrink-0">
                                 <button
                                   type="button"
                                   disabled={savingInsurance}
                                   onClick={() => void handleSaveInsuranceEdit(ins.id)}
-                                  title="Guardar nombre"
+                                  title="Guardar cambios"
                                   className="rounded-md bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 inline-flex items-center gap-0.5"
                                 >
                                   <Check className="h-3 w-3" />
@@ -1173,17 +1242,23 @@ export default function PacientesPage() {
                                   onClick={() => {
                                     setEditingInsuranceId(null);
                                     setEditingInsuranceName("");
+                                    setEditingInsurancePlan("");
                                   }}
                                   className="rounded-md border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300"
                                 >
                                   No
                                 </button>
                               </div>
-                            </>
+                            </div>
                           ) : (
                             <>
                               <span className="truncate font-medium text-slate-800 dark:text-slate-200">
                                 {ins.name}
+                                {ins.plan && (
+                                  <span className="ml-1.5 text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                                    · Plan {ins.plan}
+                                  </span>
+                                )}
                               </span>
                               <div className="flex items-center gap-1 shrink-0">
                                 <button
@@ -1192,6 +1267,7 @@ export default function PacientesPage() {
                                     setConfirmDeleteInsuranceId(null);
                                     setEditingInsuranceId(ins.id);
                                     setEditingInsuranceName(ins.name);
+                                    setEditingInsurancePlan(ins.plan ?? "");
                                     setInsuranceError("");
                                   }}
                                   title={`Editar ${ins.name}`}
@@ -1237,18 +1313,30 @@ export default function PacientesPage() {
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Email <span className="font-normal text-slate-400">(opcional)</span>
-                </label>
-                <input
-                  type="text"
-                  inputMode="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Opcional"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    N° Afiliado
+                  </label>
+                  <input
+                    value={affiliateNumber}
+                    onChange={(e) => setAffiliateNumber(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Email <span className="font-normal text-slate-400">(opcional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Opcional"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
               </div>
 
               <div>

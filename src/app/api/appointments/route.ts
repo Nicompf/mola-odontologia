@@ -111,18 +111,25 @@ export async function POST(req: NextRequest) {
           .run(affiliateNumber, existing.id);
       }
     } else {
-      const ins = await db
-        .prepare("SELECT id FROM insurances WHERE LOWER(name) LIKE ? LIMIT 1")
-        .get<{ id: number }>(`%${insuranceName.toLowerCase()}%`);
+      const allIns = await db
+        .prepare("SELECT id, name FROM insurances WHERE active = 1")
+        .all<{ id: number; name: string }>();
+      const lowerName = insuranceName.toLowerCase();
+      const ins = allIns.find(
+        (item) =>
+          lowerName.includes(item.name.toLowerCase()) ||
+          item.name.toLowerCase().includes(lowerName)
+      );
       const inserted = await db
         .prepare(
-          "INSERT INTO patients (full_name, dni, phone, insurance_id, affiliate_number, notes, source) VALUES (?, ?, ?, ?, ?, ?, ?)"
+          "INSERT INTO patients (full_name, dni, phone, insurance_id, insurance_plan, affiliate_number, notes, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
         )
         .run(
           patientName,
           dni,
           patientPhone,
           ins?.id ?? null,
+          coverageType === "Con Obra Social" ? insurancePlan : "",
           affiliateNumber,
           effectiveSource === "Web" ? "Registrado desde turno online" : "",
           effectiveSource === "Web" ? "Web" : "Panel"

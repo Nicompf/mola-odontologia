@@ -76,6 +76,7 @@ const SCHEMA_TABLES_SQL = `
     email TEXT NOT NULL DEFAULT '',
     birth_date TEXT NOT NULL DEFAULT '',
     insurance_id INTEGER REFERENCES insurances(id) ON DELETE SET NULL,
+    insurance_plan TEXT NOT NULL DEFAULT '',
     affiliate_number TEXT NOT NULL DEFAULT '',
     allergies TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
@@ -718,6 +719,7 @@ async function migrateSchema(db: AsyncDb) {
   await ensureColumn(db, "insurance_claims", "expected_payment_month", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, "appointments", "affiliate_number", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, "patients", "source", "TEXT NOT NULL DEFAULT 'Panel'");
+  await ensureColumn(db, "patients", "insurance_plan", "TEXT NOT NULL DEFAULT ''");
   await db.exec(
     "UPDATE patients SET source = 'Web' WHERE source = 'Panel' AND notes = 'Registrado desde turno online';"
   );

@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
   const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
   const rows = await db
     .prepare(`
-      SELECT p.*, i.name as insurance_name,
+      SELECT p.*, i.name as insurance_name, i.plan as insurance_catalog_plan,
         (SELECT COUNT(*) FROM patient_documents pd WHERE pd.patient_id = p.id) as docs_count
       FROM patients p
       LEFT JOIN insurances i ON i.id = p.insurance_id
@@ -76,8 +76,8 @@ export async function POST(req: NextRequest) {
   const res = await db
     .prepare(`
       INSERT INTO patients (
-        full_name, dni, phone, email, birth_date, insurance_id, affiliate_number, allergies, notes, source
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Panel')
+        full_name, dni, phone, email, birth_date, insurance_id, insurance_plan, affiliate_number, allergies, notes, source
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Panel')
     `)
     .run(
       fullName,
@@ -86,6 +86,7 @@ export async function POST(req: NextRequest) {
       String(body.email ?? "").trim(),
       String(body.birth_date ?? "").trim(),
       body.insurance_id ? Number(body.insurance_id) : null,
+      String(body.insurance_plan ?? "").trim(),
       String(body.affiliate_number ?? "").trim(),
       String(body.allergies ?? "").trim(),
       String(body.notes ?? "").trim()
@@ -93,7 +94,7 @@ export async function POST(req: NextRequest) {
 
   const patient = await db
     .prepare(`
-      SELECT p.*, i.name as insurance_name
+      SELECT p.*, i.name as insurance_name, i.plan as insurance_catalog_plan
       FROM patients p
       LEFT JOIN insurances i ON i.id = p.insurance_id
       WHERE p.id = ?
