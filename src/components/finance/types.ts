@@ -70,11 +70,14 @@ export interface FinancePeriodSummary {
   honorarios: number;
   gastosOperativos: number;
   gastosFijos: number;
+  insuranceIncomeTotal: number;
   resultado: number;
   margenPercent: number;
   expensesByCategory: { category: string; total: number }[];
+  insuranceIncomesByInsurer: { insurance_name: string; total: number }[];
   professionalFees: ProfessionalFeeRow[];
   expenses: CashMovement[];
+  insuranceIncomes: CashMovement[];
 }
 
 export interface ReceivableItem {
@@ -143,6 +146,7 @@ export interface FinancePayload {
   };
   receivables: ReceivableItem[];
   patients: PatientOption[];
+  insurances: { id: number; name: string }[];
   ledger: LedgerData | null;
 }
 

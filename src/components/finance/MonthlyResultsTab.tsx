@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Plus,
   Receipt,
+  Shield,
   Trash2,
   TrendingUp,
   Users,
@@ -69,6 +70,16 @@ export function MonthlyResultsTab({
   const [editedFeePercents, setEditedFeePercents] = useState<Record<number, string>>({});
   const [payingFixedId, setPayingFixedId] = useState<number | null>(null);
   const [fixedError, setFixedError] = useState("");
+
+  // Pagos / ingresos de Obras Sociales
+  const [insIncomeChoice, setInsIncomeChoice] = useState("");
+  const [insIncomeCustomName, setInsIncomeCustomName] = useState("");
+  const [insIncomeDesc, setInsIncomeDesc] = useState("");
+  const [insIncomeAmount, setInsIncomeAmount] = useState("");
+  const [insIncomeMethod, setInsIncomeMethod] = useState<string>("Transferencia");
+  const [insIncomeDate, setInsIncomeDate] = useState("");
+  const [savingInsIncome, setSavingInsIncome] = useState(false);
+  const [insIncomeMsg, setInsIncomeMsg] = useState<{ text: string; targetMonth?: string; isError?: boolean } | null>(null);
 
   async function addFixedExpense(e: React.FormEvent) {
     e.preventDefault();
@@ -169,10 +180,63 @@ export function MonthlyResultsTab({
     }
   }
 
-  async function deleteExpenseMovement(id: number) {
+  async function deleteMovement(id: number) {
     const res = await fetch(`/api/cash/${id}`, { method: "DELETE" });
     if (res.ok) {
       await onRefresh();
+    }
+  }
+
+  async function addInsuranceIncome(e: React.FormEvent) {
+    e.preventDefault();
+    setInsIncomeMsg(null);
+    const activeChoice =
+      insIncomeChoice || (data.insurances[0]?.id ? String(data.insurances[0].id) : "__custom__");
+    const isCustom = activeChoice === "__custom__";
+    const payDate = insIncomeDate || data.today;
+
+    setSavingInsIncome(true);
+    try {
+      const res = await fetch("/api/finance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "add_insurance_income",
+          insurance_id: isCustom ? null : Number(activeChoice),
+          custom_insurance_name: isCustom ? insIncomeCustomName.trim() : "",
+          description: insIncomeDesc.trim(),
+          amount: Number(insIncomeAmount),
+          payment_method: insIncomeMethod,
+          date: payDate,
+        }),
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setInsIncomeMsg({
+          text: result.error ?? "No se pudo registrar el cobro.",
+          isError: true,
+        });
+        return;
+      }
+
+      setInsIncomeAmount("");
+      setInsIncomeDesc("");
+      if (isCustom) setInsIncomeCustomName("");
+
+      const payYm = payDate.slice(0, 7);
+      const payYear = payDate.slice(0, 4);
+      const outsideActivePeriod = isAnnual
+        ? payYear !== activeYear
+        : payYm !== (selectedMonth || m.month);
+      if (outsideActivePeriod) {
+        setInsIncomeMsg({
+          text: `Cobro guardado el ${formatDateAR(payDate)}.`,
+          targetMonth: payYm,
+        });
+      }
+      await onRefresh();
+    } finally {
+      setSavingInsIncome(false);
     }
   }
 
@@ -409,7 +473,9 @@ export function MonthlyResultsTab({
           <p className="text-2xl font-bold text-emerald-700 dark:text-emerald-300 mt-1">
             {formatMoney(summary.ingresos)}
           </p>
-          <p className="text-[11px] text-slate-400 mt-1">Cobros y liquidaciones ingresadas</p>
+          <p className="text-[11px] text-slate-400 mt-1">
+            Incluye {formatMoney(summary.insuranceIncomeTotal)} de obras sociales
+          </p>
         </div>
         <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
           <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Gastos Operativos</span>
@@ -992,6 +1058,232 @@ export function MonthlyResultsTab({
         </div>
       )}
 
+      {/* Ingresos de Obras Sociales del Período */}
+      {(() => {
+        const effectiveInsChoice =
+          insIncomeChoice || (data.insurances[0]?.id ? String(data.insurances[0].id) : "__custom__");
+        const isCustomIns = effectiveInsChoice === "__custom__";
+        return (
+          <div className="grid lg:grid-cols-12 gap-6 items-start">
+            <form
+              onSubmit={addInsuranceIncome}
+              className="lg:col-span-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-3"
+            >
+              <div className="flex items-center gap-2">
+                <Shield className="h-4 w-4 text-emerald-600" />
+                <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
+                  Registrar Pago de Obra Social
+                </h3>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Obra Social / Prepaga *
+                </label>
+                <select
+                  value={effectiveInsChoice}
+                  onChange={(e) => {
+                    setInsIncomeChoice(e.target.value);
+                    setInsIncomeMsg(null);
+                  }}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white dark:bg-slate-900"
+                >
+                  {data.insurances.map((ins) => (
+                    <option key={ins.id} value={ins.id}>
+                      {ins.name}
+                    </option>
+                  ))}
+                  <option value="__custom__">Otra (escribir nombre...)</option>
+                </select>
+              </div>
+              {isCustomIns && (
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Nombre de la Obra Social *
+                  </label>
+                  <input
+                    required
+                    value={insIncomeCustomName}
+                    onChange={(e) => setInsIncomeCustomName(e.target.value)}
+                    placeholder="Ej. OMINT, APROSS..."
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Detalle / Período (opcional)
+                </label>
+                <input
+                  value={insIncomeDesc}
+                  onChange={(e) => setInsIncomeDesc(e.target.value)}
+                  placeholder="Ej. Liquidación noviembre / órdenes"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Fecha de pago
+                  </label>
+                  <input
+                    type="date"
+                    value={insIncomeDate || data.today}
+                    onChange={(e) => setInsIncomeDate(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Medio
+                  </label>
+                  <select
+                    value={insIncomeMethod}
+                    onChange={(e) => setInsIncomeMethod(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs bg-white dark:bg-slate-900"
+                  >
+                    {PAYMENT_METHODS.map((pm) => (
+                      <option key={pm} value={pm}>
+                        {pm}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Importe cobrado ($) *
+                </label>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  step="any"
+                  value={insIncomeAmount}
+                  onChange={(e) => setInsIncomeAmount(e.target.value)}
+                  placeholder="0"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold"
+                />
+              </div>
+              {insIncomeMsg && (
+                <div
+                  className={`rounded-lg px-3 py-2 text-[11px] font-medium flex items-center justify-between gap-2 ${
+                    insIncomeMsg.isError
+                      ? "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
+                      : "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+                  }`}
+                >
+                  <span>{insIncomeMsg.text}</span>
+                  {insIncomeMsg.targetMonth && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onMonthChange(insIncomeMsg.targetMonth!);
+                        setViewMode("monthly");
+                        setInsIncomeMsg(null);
+                      }}
+                      className="underline font-bold shrink-0"
+                    >
+                      Ver mes
+                    </button>
+                  )}
+                </div>
+              )}
+              <button
+                type="submit"
+                disabled={savingInsIncome}
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                <Plus className="h-4 w-4" />
+                {savingInsIncome ? "Guardando..." : "Registrar Pago O.S."}
+              </button>
+            </form>
+
+            <div className="lg:col-span-8 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
+                  Ingresos de Obras Sociales ({periodCode})
+                </h3>
+                <span className="rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/60 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                  Total cobrado: {formatMoney(summary.insuranceIncomeTotal)}
+                </span>
+              </div>
+
+              {summary.insuranceIncomesByInsurer.length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  Sin pagos de obras sociales registrados en {isAnnual ? `el año ${activeYear}` : "este mes"}.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {summary.insuranceIncomesByInsurer.map((ins) => (
+                    <span
+                      key={ins.insurance_name}
+                      className="rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-100 dark:border-emerald-800/60 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200"
+                    >
+                      {ins.insurance_name}: {formatMoney(ins.total)}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="overflow-x-auto border-t border-slate-100 dark:border-slate-800 pt-3">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-slate-500 dark:text-slate-400 uppercase">
+                    <tr>
+                      <th className="py-2">Fecha</th>
+                      <th className="py-2">Obra Social / Detalle</th>
+                      <th className="py-2">Medio</th>
+                      <th className="py-2 text-right">Importe</th>
+                      <th className="py-2 text-right" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {summary.insuranceIncomes.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-4 text-center text-slate-400">
+                          Aún no hay pagos cargados en este período.
+                        </td>
+                      </tr>
+                    ) : (
+                      summary.insuranceIncomes.map((inc) => (
+                        <tr key={inc.id}>
+                          <td className="py-2.5 text-slate-500 dark:text-slate-400">
+                            {formatDateAR(inc.date)}
+                          </td>
+                          <td className="py-2.5">
+                            <p className="font-semibold text-slate-800 dark:text-slate-200">
+                              {inc.description}
+                            </p>
+                            {inc.insurance_name && !inc.description.startsWith(inc.insurance_name) && (
+                              <p className="text-[11px] text-slate-400">{inc.insurance_name}</p>
+                            )}
+                          </td>
+                          <td className="py-2.5 text-slate-600 dark:text-slate-300">
+                            {inc.payment_method}
+                          </td>
+                          <td className="py-2.5 text-right font-bold text-emerald-700 dark:text-emerald-300">
+                            +{formatMoney(inc.amount)}
+                          </td>
+                          <td className="py-2.5 text-right pl-2">
+                            <button
+                              type="button"
+                              onClick={() => void deleteMovement(inc.id)}
+                              title="Eliminar pago"
+                              className="p-1 text-slate-400 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Gastos del Período */}
       <div className="grid lg:grid-cols-12 gap-6 items-start">
         <form
@@ -1124,7 +1416,7 @@ export function MonthlyResultsTab({
                     <td className="py-2.5 text-right pl-2">
                       <button
                         type="button"
-                        onClick={() => void deleteExpenseMovement(ex.id)}
+                        onClick={() => void deleteMovement(ex.id)}
                         title="Eliminar movimiento"
                         className="p-1 text-slate-400 hover:text-rose-600"
                       >

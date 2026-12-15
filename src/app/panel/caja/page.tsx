@@ -32,8 +32,8 @@ export default function CajaFinanzasPage() {
       if (selectedYear) params.set("year", selectedYear);
 
       const [fRes, bRes] = await Promise.all([
-        fetch(`/api/finance?${params.toString()}`),
-        fetch("/api/bootstrap"),
+        fetch(`/api/finance?${params.toString()}`, { cache: "no-store" }),
+        fetch("/api/bootstrap", { cache: "no-store" }),
       ]);
       const fData = (await fRes.json()) as FinancePayload;
       const bData = await bRes.json();

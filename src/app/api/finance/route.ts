@@ -122,6 +122,49 @@ async function computePeriodSummary(
     })
   );
 
+  const insuranceIncomes = await db
+    .prepare(`
+      SELECT c.*, p.full_name as patient_name, i.name as insurance_name, pr.name as professional_name
+      FROM cash_movements c
+      LEFT JOIN patients p ON p.id = c.patient_id
+      LEFT JOIN insurances i ON i.id = c.insurance_id
+      LEFT JOIN professionals pr ON pr.id = c.professional_id
+      WHERE c.date LIKE ?
+        AND c.type = 'ingreso'
+        AND (c.insurance_id IS NOT NULL OR c.category = 'Liquidación Obra Social')
+      ORDER BY c.date DESC, c.id DESC
+    `)
+    .all<{
+      id: number;
+      date: string;
+      type: "ingreso" | "egreso";
+      category: string;
+      description: string;
+      amount: number;
+      payment_method: string;
+      patient_id: number | null;
+      insurance_id: number | null;
+      insurance_name: string | null;
+      patient_name: string | null;
+      professional_id: number | null;
+      professional_name: string | null;
+    }>(periodLike);
+
+  let insuranceIncomeTotal = 0;
+  const insurerMap = new Map<string, number>();
+  for (const row of insuranceIncomes) {
+    const amt = Number(row.amount ?? 0);
+    insuranceIncomeTotal += amt;
+    const insurerLabel =
+      row.insurance_name?.trim() ||
+      row.description.split(" - ")[0]?.trim() ||
+      "Obra Social";
+    insurerMap.set(insurerLabel, (insurerMap.get(insurerLabel) ?? 0) + amt);
+  }
+  const insuranceIncomesByInsurer = Array.from(insurerMap.entries())
+    .map(([insurance_name, total]) => ({ insurance_name, total }))
+    .sort((a, b) => b.total - a.total);
+
   const resultado = totals.ingresos - totals.egresos;
   const margenPercent =
     totals.ingresos > 0 ? Math.round((resultado / totals.ingresos) * 100) : 0;
@@ -132,11 +175,14 @@ async function computePeriodSummary(
     honorarios: totals.honorarios,
     gastosOperativos: totals.gastos_operativos,
     gastosFijos: fixedTotals.total,
+    insuranceIncomeTotal,
     resultado,
     margenPercent,
     expensesByCategory,
+    insuranceIncomesByInsurer,
     professionalFees,
     expenses,
+    insuranceIncomes,
   };
 }
 
@@ -458,35 +504,47 @@ export async function GET(req: NextRequest) {
     `)
     .all(monthLike);
 
-  return Response.json({
-    today,
-    daily: {
-      date,
-      movements: dailyMovements,
-      summary: {
-        ingresos: dailyTotals.ingresos,
-        egresos: dailyTotals.egresos,
-        neto: dailyTotals.ingresos - dailyTotals.egresos,
-        byMethod: dailyByMethod,
+  const insurances = await db
+    .prepare("SELECT id, name FROM insurances WHERE active = 1 ORDER BY id ASC")
+    .all<{ id: number; name: string }>();
+
+  return Response.json(
+    {
+      today,
+      daily: {
+        date,
+        movements: dailyMovements,
+        summary: {
+          ingresos: dailyTotals.ingresos,
+          egresos: dailyTotals.egresos,
+          neto: dailyTotals.ingresos - dailyTotals.egresos,
+          byMethod: dailyByMethod,
+        },
       },
+      monthly: {
+        month,
+        ...monthSummary,
+        byMethod: monthByMethod,
+        cashFlow,
+        fixedExpenses,
+      },
+      annual: {
+        year,
+        availableYears,
+        ...annualSummary,
+        months: annualMonths,
+      },
+      receivables,
+      patients,
+      insurances,
+      ledger,
     },
-    monthly: {
-      month,
-      ...monthSummary,
-      byMethod: monthByMethod,
-      cashFlow,
-      fixedExpenses,
-    },
-    annual: {
-      year,
-      availableYears,
-      ...annualSummary,
-      months: annualMonths,
-    },
-    receivables,
-    patients,
-    ledger,
-  });
+    {
+      headers: {
+        "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+      },
+    }
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -694,6 +752,48 @@ export async function POST(req: NextRequest) {
         .run(String(body.patient_name), String(body.phone), String(body.message));
     }
     return Response.json({ ok: true });
+  }
+
+  if (action === "add_insurance_income") {
+    const rawInsId = body.insurance_id ? Number(body.insurance_id) : null;
+    const customName = String(body.custom_insurance_name ?? "").trim();
+    const detail = String(body.description ?? "").trim();
+    const amount = Number(body.amount ?? 0);
+    const payDate = String(body.date ?? todayISO()).trim() || todayISO();
+    const method = String(body.payment_method ?? "Transferencia").trim() || "Transferencia";
+
+    if (amount <= 0 || !Number.isFinite(amount)) {
+      return Response.json({ error: "Ingresá un importe mayor a $ 0." }, { status: 400 });
+    }
+
+    let resolvedInsuranceId: number | null = null;
+    let insurerName = customName;
+    if (rawInsId) {
+      const ins = await db
+        .prepare("SELECT id, name FROM insurances WHERE id = ?")
+        .get<{ id: number; name: string }>(rawInsId);
+      if (ins) {
+        resolvedInsuranceId = ins.id;
+        insurerName = ins.name;
+      }
+    }
+
+    if (!insurerName) {
+      return Response.json(
+        { error: "Seleccioná o escribí el nombre de la obra social." },
+        { status: 400 }
+      );
+    }
+
+    const fullDesc = detail ? `${insurerName} - ${detail}` : insurerName;
+    const res = await db
+      .prepare(`
+        INSERT INTO cash_movements (date, type, category, description, amount, payment_method, insurance_id)
+        VALUES (?, 'ingreso', 'Liquidación Obra Social', ?, ?, ?, ?)
+      `)
+      .run(payDate, fullDesc, amount, method, resolvedInsuranceId);
+
+    return Response.json({ id: Number(res.lastInsertRowid) }, { status: 201 });
   }
 
   return Response.json({ error: "Acción no soportada." }, { status: 400 });
