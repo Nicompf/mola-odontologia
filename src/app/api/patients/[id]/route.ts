@@ -83,7 +83,7 @@ export async function PATCH(
     await db
       .prepare(`
         UPDATE clinical_notes
-        SET procedure_name = ?, procedure_code = ?, tooth = ?, surface = ?
+        SET procedure_name = ?, procedure_code = ?, tooth = ?, surface = ?, notes = ?
         WHERE id = ? AND patient_id = ?
       `)
       .run(
@@ -91,6 +91,7 @@ export async function PATCH(
         String(body.procedure_code ?? "").trim(),
         String(body.tooth ?? "").trim(),
         String(body.surface ?? "").trim(),
+        String(body.notes ?? "").trim(),
         noteId,
         patientId
       );

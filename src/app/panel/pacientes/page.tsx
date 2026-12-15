@@ -188,11 +188,13 @@ export default function PacientesPage() {
   const [procedureCode, setProcedureCode] = useState("");
   const [tooth, setTooth] = useState("");
   const [toothSurface, setToothSurface] = useState("");
+  const [clinicalNoteText, setClinicalNoteText] = useState("");
   const [editingNoteId, setEditingNoteId] = useState<number | null>(null);
   const [editNoteProcedureName, setEditNoteProcedureName] = useState("");
   const [editNoteCode, setEditNoteCode] = useState("");
   const [editNoteTooth, setEditNoteTooth] = useState("");
   const [editNoteSurface, setEditNoteSurface] = useState("");
+  const [editNoteNotes, setEditNoteNotes] = useState("");
   const [savingNoteId, setSavingNoteId] = useState<number | null>(null);
   const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<number | null>(null);
 
@@ -478,6 +480,7 @@ export default function PacientesPage() {
         procedure_code: procedureCode.trim(),
         tooth: tooth.trim(),
         surface: toothSurface.trim(),
+        notes: clinicalNoteText.trim(),
       }),
     });
     if (res.ok) {
@@ -485,6 +488,7 @@ export default function PacientesPage() {
       setProcedureCode("");
       setTooth("");
       setToothSurface("");
+      setClinicalNoteText("");
       await openPatient(selectedDetail.patient.id);
     }
   }
@@ -496,6 +500,7 @@ export default function PacientesPage() {
     setEditNoteCode(cn.procedure_code ?? "");
     setEditNoteTooth(cn.tooth ?? "");
     setEditNoteSurface(cn.surface ?? "");
+    setEditNoteNotes(cn.notes ?? "");
   }
 
   async function saveClinicalNoteEdit(noteId: number) {
@@ -512,6 +517,7 @@ export default function PacientesPage() {
           procedure_code: editNoteCode.trim(),
           tooth: editNoteTooth.trim(),
           surface: editNoteSurface.trim(),
+          notes: editNoteNotes.trim(),
         }),
       });
       if (res.ok) {
@@ -1013,6 +1019,17 @@ export default function PacientesPage() {
                     <Plus className="h-3.5 w-3.5" />
                     Cargar
                   </button>
+                  <div className="sm:col-span-12">
+                    <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                      Observaciones <span className="font-normal text-slate-400">(opcional)</span>
+                    </label>
+                    <input
+                      value={clinicalNoteText}
+                      onChange={(e) => setClinicalNoteText(e.target.value)}
+                      placeholder="Observaciones..."
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                    />
+                  </div>
                 </form>
 
                 <div className="space-y-2.5 pt-2">
@@ -1065,6 +1082,17 @@ export default function PacientesPage() {
                                 <input
                                   value={editNoteSurface}
                                   onChange={(e) => setEditNoteSurface(e.target.value)}
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                                />
+                              </div>
+                              <div className="sm:col-span-12">
+                                <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                                  Observaciones
+                                </label>
+                                <input
+                                  value={editNoteNotes}
+                                  onChange={(e) => setEditNoteNotes(e.target.value)}
+                                  placeholder="Observaciones..."
                                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
                                 />
                               </div>
@@ -1155,7 +1183,14 @@ export default function PacientesPage() {
                                 )}
                               </div>
                             </div>
-                            {cn.notes && <p className="text-slate-600 dark:text-slate-300">{cn.notes}</p>}
+                            {cn.notes && (
+                              <p className="text-slate-600 dark:text-slate-300">
+                                <span className="font-semibold text-slate-500 dark:text-slate-400">
+                                  Observaciones:
+                                </span>{" "}
+                                {cn.notes}
+                              </p>
+                            )}
                           </>
                         )}
                       </div>
