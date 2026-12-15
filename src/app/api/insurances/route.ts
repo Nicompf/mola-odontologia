@@ -3,6 +3,10 @@ import { requireApiAuth } from "@/lib/auth-server";
 import { getDb } from "@/lib/db";
 import { todayISO } from "@/lib/format";
 
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+};
+
 export async function GET() {
   await connection();
   const authError = await requireApiAuth();
@@ -19,7 +23,7 @@ export async function GET() {
     `)
     .all();
 
-  return Response.json({ insurances, claims });
+  return Response.json({ insurances, claims }, { headers: NO_STORE_HEADERS });
 }
 
 export async function POST(req: NextRequest) {

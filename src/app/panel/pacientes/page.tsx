@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
+  Check,
   Eye,
   FileDown,
   FileText,
@@ -183,6 +184,15 @@ export default function PacientesPage() {
   const [confirmDeletePatientId, setConfirmDeletePatientId] = useState<number | null>(null);
   const [deletingPatientId, setDeletingPatientId] = useState<number | null>(null);
 
+  // Gestión rápida de Obras Sociales desde el modal de paciente
+  const [manageInsurancesOpen, setManageInsurancesOpen] = useState(false);
+  const [newInsuranceName, setNewInsuranceName] = useState("");
+  const [savingInsurance, setSavingInsurance] = useState(false);
+  const [editingInsuranceId, setEditingInsuranceId] = useState<number | null>(null);
+  const [editingInsuranceName, setEditingInsuranceName] = useState("");
+  const [confirmDeleteInsuranceId, setConfirmDeleteInsuranceId] = useState<number | null>(null);
+  const [insuranceError, setInsuranceError] = useState("");
+
   const [reloadTick, setReloadTick] = useState(0);
 
   const fetchPatientsList = useCallback(async () => {
@@ -277,6 +287,105 @@ export default function PacientesPage() {
   function closePatientModal() {
     setShowPatientModal(false);
     setEditingPatient(null);
+    setManageInsurancesOpen(false);
+    setEditingInsuranceId(null);
+    setEditingInsuranceName("");
+    setConfirmDeleteInsuranceId(null);
+    setNewInsuranceName("");
+    setInsuranceError("");
+  }
+
+  async function handleAddInsurance() {
+    const trimmed = newInsuranceName.trim();
+    if (!trimmed) {
+      setInsuranceError("Escribí el nombre de la obra social.");
+      return;
+    }
+    setInsuranceError("");
+    setSavingInsurance(true);
+    try {
+      const res = await fetch("/api/insurances", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: trimmed }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setInsuranceError(data.error ?? "No se pudo agregar la obra social.");
+        return;
+      }
+      if (data.insurance) {
+        setInsurances((prev) => [...prev, data.insurance]);
+        setInsuranceId(String(data.insurance.id));
+      }
+      setNewInsuranceName("");
+      await loadPatients();
+    } finally {
+      setSavingInsurance(false);
+    }
+  }
+
+  async function handleSaveInsuranceEdit(id: number) {
+    const trimmed = editingInsuranceName.trim();
+    if (!trimmed) {
+      setInsuranceError("El nombre de la obra social no puede quedar vacío.");
+      return;
+    }
+    setInsuranceError("");
+    setSavingInsurance(true);
+    try {
+      const res = await fetch(`/api/insurances/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: trimmed }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setInsuranceError(data.error ?? "No se pudo editar la obra social.");
+        return;
+      }
+      if (data.insurance) {
+        setInsurances((prev) =>
+          prev.map((item) => (item.id === id ? data.insurance : item))
+        );
+      }
+      setEditingInsuranceId(null);
+      setEditingInsuranceName("");
+      await loadPatients();
+      if (selectedDetail) {
+        await openPatient(selectedDetail.patient.id);
+      }
+    } finally {
+      setSavingInsurance(false);
+    }
+  }
+
+  async function handleDeleteInsurance(id: number) {
+    setInsuranceError("");
+    setSavingInsurance(true);
+    try {
+      const res = await fetch(`/api/insurances/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setInsuranceError(data.error ?? "No se pudo eliminar la obra social.");
+        return;
+      }
+      setInsurances((prev) => prev.filter((item) => item.id !== id));
+      if (insuranceId === String(id)) {
+        setInsuranceId("");
+      }
+      setConfirmDeleteInsuranceId(null);
+      if (editingInsuranceId === id) {
+        setEditingInsuranceId(null);
+        setEditingInsuranceName("");
+      }
+      await loadPatients();
+      if (selectedDetail) {
+        await openPatient(selectedDetail.patient.id);
+      }
+    } finally {
+      setSavingInsurance(false);
+    }
   }
 
   async function savePatient(e: React.FormEvent) {
@@ -940,9 +1049,22 @@ export default function PacientesPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Obra Social
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Obra Social
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManageInsurancesOpen((v) => !v);
+                        setInsuranceError("");
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      {manageInsurancesOpen ? "Cerrar" : "Agregar / editar"}
+                    </button>
+                  </div>
                   <select
                     value={insuranceId}
                     onChange={(e) => setInsuranceId(e.target.value)}
@@ -967,6 +1089,153 @@ export default function PacientesPage() {
                   />
                 </div>
               </div>
+
+              {manageInsurancesOpen && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                      Administrar Obras Sociales
+                    </span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Se actualiza en toda la agenda y pacientes
+                    </span>
+                  </div>
+
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={newInsuranceName}
+                      onChange={(e) => setNewInsuranceName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void handleAddInsurance();
+                        }
+                      }}
+                      placeholder="Nueva obra social (ej. OMINT, APROSS...)"
+                      className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingInsurance}
+                      onClick={() => void handleAddInsurance()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 shrink-0"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Agregar
+                    </button>
+                  </div>
+
+                  {insuranceError && (
+                    <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                      {insuranceError}
+                    </p>
+                  )}
+
+                  {insurances.length > 0 && (
+                    <div className="max-h-36 overflow-y-auto divide-y divide-slate-200/70 dark:divide-slate-700/70 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+                      {insurances.map((ins) => (
+                        <div
+                          key={ins.id}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs"
+                        >
+                          {editingInsuranceId === ins.id ? (
+                            <>
+                              <input
+                                type="text"
+                                value={editingInsuranceName}
+                                onChange={(e) => setEditingInsuranceName(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    void handleSaveInsuranceEdit(ins.id);
+                                  } else if (e.key === "Escape") {
+                                    setEditingInsuranceId(null);
+                                    setEditingInsuranceName("");
+                                  }
+                                }}
+                                autoFocus
+                                className="flex-1 rounded-md border border-blue-400 bg-white dark:bg-slate-950 px-2 py-1 text-xs"
+                              />
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={savingInsurance}
+                                  onClick={() => void handleSaveInsuranceEdit(ins.id)}
+                                  title="Guardar nombre"
+                                  className="rounded-md bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 inline-flex items-center gap-0.5"
+                                >
+                                  <Check className="h-3 w-3" />
+                                  Guardar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingInsuranceId(null);
+                                    setEditingInsuranceName("");
+                                  }}
+                                  className="rounded-md border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                                >
+                                  No
+                                </button>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                                {ins.name}
+                              </span>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setConfirmDeleteInsuranceId(null);
+                                    setEditingInsuranceId(ins.id);
+                                    setEditingInsuranceName(ins.name);
+                                    setInsuranceError("");
+                                  }}
+                                  title={`Editar ${ins.name}`}
+                                  className="rounded-md p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/50"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                {confirmDeleteInsuranceId === ins.id ? (
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={savingInsurance}
+                                      onClick={() => void handleDeleteInsurance(ins.id)}
+                                      className="rounded-md bg-rose-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                                    >
+                                      Eliminar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteInsuranceId(null)}
+                                      className="rounded-md border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300"
+                                    >
+                                      No
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteInsuranceId(ins.id)}
+                                    title={`Eliminar ${ins.name}`}
+                                    className="rounded-md p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">

@@ -9,7 +9,6 @@ import {
   FileText,
   MessageCircle,
   Plus,
-  Shield,
   Users,
   Wallet,
 } from "lucide-react";
@@ -188,14 +187,14 @@ export default function PanelDashboardPage() {
 
             <div className="rounded-2xl bg-white dark:bg-slate-900 p-5 border border-slate-200 dark:border-slate-800 shadow-sm">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Obras Sociales</span>
-                <Shield className="h-5 w-5 text-sky-600" />
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Pacientes Registrados</span>
+                <Users className="h-5 w-5 text-sky-600" />
               </div>
               <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-slate-100">
-                {formatMoney(kpis.pendingClaimsAmount)}
+                {kpis.patientsCount}
               </p>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Órdenes por liquidar · {kpis.patientsCount} pacientes
+                Con historia clínica digital
               </p>
             </div>
           </div>
@@ -322,8 +321,8 @@ export default function PanelDashboardPage() {
                 <Wallet className="h-5 w-5" />
               </div>
               <div>
-                <p className="font-bold text-sm text-slate-900 dark:text-slate-100">Caja, Finanzas y O.S.</p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">Caja diaria, gastos, flujo y liquidaciones</p>
+                <p className="font-bold text-sm text-slate-900 dark:text-slate-100">Caja y Finanzas</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Caja diaria, gastos, flujo y saldos</p>
               </div>
             </Link>
             <Link

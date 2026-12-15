@@ -165,10 +165,40 @@ export async function PATCH(
     return Response.json({ claim });
   }
 
-  await db.prepare("UPDATE insurances SET active = ? WHERE id = ?").run(
-    body.active ? 1 : 0,
-    itemId
-  );
+  const existingInsurance = await db
+    .prepare("SELECT * FROM insurances WHERE id = ?")
+    .get<{
+      id: number;
+      name: string;
+      plan: string;
+      coverage_note: string;
+      active: number;
+    }>(itemId);
+
+  if (!existingInsurance) {
+    return Response.json({ error: "Obra social no encontrada." }, { status: 404 });
+  }
+
+  const nextName =
+    body.name !== undefined ? String(body.name).trim() : existingInsurance.name;
+  if (!nextName) {
+    return Response.json(
+      { error: "El nombre de la obra social es obligatorio." },
+      { status: 400 }
+    );
+  }
+  const nextPlan =
+    body.plan !== undefined ? String(body.plan).trim() : existingInsurance.plan;
+  const nextCoverageNote =
+    body.coverage_note !== undefined
+      ? String(body.coverage_note).trim()
+      : existingInsurance.coverage_note;
+  const nextActive =
+    body.active !== undefined ? (body.active ? 1 : 0) : existingInsurance.active;
+
+  await db
+    .prepare("UPDATE insurances SET name = ?, plan = ?, coverage_note = ?, active = ? WHERE id = ?")
+    .run(nextName, nextPlan, nextCoverageNote, nextActive, itemId);
   const insurance = await db.prepare("SELECT * FROM insurances WHERE id = ?").get(itemId);
   return Response.json({ insurance });
 }

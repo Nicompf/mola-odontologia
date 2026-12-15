@@ -31,7 +31,7 @@ const NAV_ITEMS: Array<{
   { href: "/panel/turnos", label: "Turnos y Agenda", icon: CalendarCheck },
   { href: "/panel/pacientes", label: "Pacientes e Historia", icon: Users },
   { href: "/panel/presupuestos", label: "Presupuestos", icon: FileText },
-  { href: "/panel/caja", label: "Caja, Finanzas y O.S.", icon: Wallet },
+  { href: "/panel/caja", label: "Caja y Finanzas", icon: Wallet },
   {
     href: "https://share.google/0hqnXMKKZuASL7KAY",
     label: "Aranceles",

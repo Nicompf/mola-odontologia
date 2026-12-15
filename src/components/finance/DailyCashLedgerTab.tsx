@@ -72,9 +72,7 @@ export function DailyCashLedgerTab({
           revertedClaim?: boolean;
         };
         if (result.revertedClaim && !result.revertedReceivable) {
-          setFeedback(
-            "Cobro revertido: la prestación volvió a figurar como pendiente para cobrar en Obras Sociales."
-          );
+          setFeedback("Cobro revertido correctamente.");
         } else if (isRevert || result.revertedReceivable || result.revertedClaim) {
           setFeedback(
             "Cobro revertido: el saldo volvió a figurar como pendiente de cobro."
