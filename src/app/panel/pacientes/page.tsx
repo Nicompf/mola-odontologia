@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { PanelShell } from "@/components/PanelShell";
 import { StatusBadge } from "@/components/StatusBadge";
-import { formatDateAR, formatMoney } from "@/lib/format";
+import { formatDateAR, formatMoney, todayISO } from "@/lib/format";
 import { buildWhatsAppWebUrl } from "@/lib/whatsapp";
 
 interface Patient {
@@ -184,12 +184,14 @@ export default function PacientesPage() {
   const [notes, setNotes] = useState("");
 
   // Form evolución clínica
+  const [noteDate, setNoteDate] = useState("");
   const [procedureName, setProcedureName] = useState("");
   const [procedureCode, setProcedureCode] = useState("");
   const [tooth, setTooth] = useState("");
   const [toothSurface, setToothSurface] = useState("");
   const [clinicalNoteText, setClinicalNoteText] = useState("");
   const [editingNoteId, setEditingNoteId] = useState<number | null>(null);
+  const [editNoteDate, setEditNoteDate] = useState("");
   const [editNoteProcedureName, setEditNoteProcedureName] = useState("");
   const [editNoteCode, setEditNoteCode] = useState("");
   const [editNoteTooth, setEditNoteTooth] = useState("");
@@ -273,6 +275,7 @@ export default function PacientesPage() {
   async function openPatient(id: number) {
     setEditingNoteId(null);
     setConfirmDeleteNoteId(null);
+    setNoteDate(todayISO());
     const res = await fetch(`/api/patients/${id}`, { cache: "no-store" });
     if (!res.ok) return;
     const data = await res.json();
@@ -476,6 +479,7 @@ export default function PacientesPage() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        date: noteDate || todayISO(),
         procedure_name: procedureName.trim(),
         procedure_code: procedureCode.trim(),
         tooth: tooth.trim(),
@@ -496,6 +500,7 @@ export default function PacientesPage() {
   function startEditingClinicalNote(cn: PatientDetail["clinicalNotes"][number]) {
     setConfirmDeleteNoteId(null);
     setEditingNoteId(cn.id);
+    setEditNoteDate((cn.created_at ?? "").slice(0, 10) || todayISO());
     setEditNoteProcedureName(cn.procedure_name ?? "");
     setEditNoteCode(cn.procedure_code ?? "");
     setEditNoteTooth(cn.tooth ?? "");
@@ -513,6 +518,7 @@ export default function PacientesPage() {
         body: JSON.stringify({
           kind: "clinical_note",
           note_id: noteId,
+          date: editNoteDate || todayISO(),
           procedure_name: editNoteProcedureName.trim(),
           procedure_code: editNoteCode.trim(),
           tooth: editNoteTooth.trim(),
@@ -967,7 +973,18 @@ export default function PacientesPage() {
                 </div>
 
                 <form onSubmit={addClinicalNote} className="grid sm:grid-cols-12 gap-2.5 items-end">
-                  <div className="sm:col-span-4">
+                  <div className="sm:col-span-3">
+                    <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                      Fecha
+                    </label>
+                    <input
+                      type="date"
+                      value={noteDate}
+                      onChange={(e) => setNoteDate(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-5">
                     <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                       Prestación realizada *
                     </label>
@@ -1012,14 +1029,7 @@ export default function PacientesPage() {
                       className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
                     />
                   </div>
-                  <button
-                    type="submit"
-                    className="sm:col-span-2 inline-flex items-center justify-center gap-1 rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Cargar
-                  </button>
-                  <div className="sm:col-span-12">
+                  <div className="sm:col-span-8">
                     <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                       Observaciones <span className="font-normal text-slate-400">(opcional)</span>
                     </label>
@@ -1030,6 +1040,13 @@ export default function PacientesPage() {
                       className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
                     />
                   </div>
+                  <button
+                    type="submit"
+                    className="sm:col-span-2 inline-flex items-center justify-center gap-1 rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Cargar
+                  </button>
                 </form>
 
                 <div className="space-y-2.5 pt-2">
@@ -1044,6 +1061,17 @@ export default function PacientesPage() {
                         {editingNoteId === cn.id ? (
                           <div className="space-y-2">
                             <div className="grid sm:grid-cols-12 gap-2">
+                              <div className="sm:col-span-3">
+                                <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                                  Fecha
+                                </label>
+                                <input
+                                  type="date"
+                                  value={editNoteDate}
+                                  onChange={(e) => setEditNoteDate(e.target.value)}
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                                />
+                              </div>
                               <div className="sm:col-span-5">
                                 <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
                                   Prestación realizada *
@@ -1065,7 +1093,7 @@ export default function PacientesPage() {
                                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
                                 />
                               </div>
-                              <div className="sm:col-span-3">
+                              <div className="sm:col-span-2">
                                 <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
                                   Diente
                                 </label>
@@ -1075,7 +1103,7 @@ export default function PacientesPage() {
                                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
                                 />
                               </div>
-                              <div className="sm:col-span-2">
+                              <div className="sm:col-span-3">
                                 <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
                                   Cara
                                 </label>
@@ -1085,7 +1113,7 @@ export default function PacientesPage() {
                                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
                                 />
                               </div>
-                              <div className="sm:col-span-12">
+                              <div className="sm:col-span-9">
                                 <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
                                   Observaciones
                                 </label>

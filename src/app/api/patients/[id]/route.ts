@@ -1,6 +1,7 @@
 import { connection, NextRequest } from "next/server";
 import { getAuthenticatedAdmin, requireApiAuth } from "@/lib/auth-server";
 import { getDb } from "@/lib/db";
+import { todayISO } from "@/lib/format";
 import { getClientIp, logAudit } from "@/lib/security";
 
 const NO_STORE_HEADERS = {
@@ -32,7 +33,9 @@ export async function GET(
   }
 
   const clinicalNotes = await db
-    .prepare("SELECT * FROM clinical_notes WHERE patient_id = ? ORDER BY id DESC")
+    .prepare(
+      "SELECT * FROM clinical_notes WHERE patient_id = ? ORDER BY substr(created_at, 1, 10) DESC, id DESC"
+    )
     .all(patientId);
   const appointments = await db
     .prepare("SELECT * FROM appointments WHERE patient_id = ? ORDER BY date DESC, time DESC")
@@ -75,15 +78,20 @@ export async function PATCH(
 
     const existingNote = await db
       .prepare("SELECT * FROM clinical_notes WHERE id = ? AND patient_id = ?")
-      .get<{ id: number }>(noteId, patientId);
+      .get<{ id: number; created_at: string }>(noteId, patientId);
     if (!existingNote) {
       return Response.json({ error: "Registro no encontrado." }, { status: 404 });
     }
 
+    const nextDate =
+      body.date !== undefined && String(body.date).trim()
+        ? String(body.date).trim().slice(0, 10)
+        : existingNote.created_at;
+
     await db
       .prepare(`
         UPDATE clinical_notes
-        SET procedure_name = ?, procedure_code = ?, tooth = ?, surface = ?, notes = ?
+        SET procedure_name = ?, procedure_code = ?, tooth = ?, surface = ?, notes = ?, created_at = ?
         WHERE id = ? AND patient_id = ?
       `)
       .run(
@@ -92,6 +100,7 @@ export async function PATCH(
         String(body.tooth ?? "").trim(),
         String(body.surface ?? "").trim(),
         String(body.notes ?? "").trim(),
+        nextDate,
         noteId,
         patientId
       );
@@ -188,11 +197,12 @@ export async function POST(
     return Response.json({ error: "El procedimiento es obligatorio." }, { status: 400 });
   }
 
+  const noteDate = String(body.date ?? "").trim().slice(0, 10) || todayISO();
   const db = await getDb();
   const res = await db
     .prepare(`
-      INSERT INTO clinical_notes (patient_id, professional_name, procedure_code, tooth, surface, procedure_name, notes)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO clinical_notes (patient_id, professional_name, procedure_code, tooth, surface, procedure_name, notes, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `)
     .run(
       patientId,
@@ -201,7 +211,8 @@ export async function POST(
       String(body.tooth ?? "").trim(),
       String(body.surface ?? "").trim(),
       procedureName,
-      String(body.notes ?? "").trim()
+      String(body.notes ?? "").trim(),
+      noteDate
     );
 
   const note = await db
