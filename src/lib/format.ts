@@ -42,9 +42,7 @@ export const APPOINTMENT_STATUSES = [
 ] as const;
 
 export const BUDGET_STATUSES = [
-  "Borrador",
   "Enviado",
-  "Aprobado",
   "En curso",
   "Finalizado",
   "Rechazado",

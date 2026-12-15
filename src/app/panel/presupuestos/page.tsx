@@ -507,7 +507,11 @@ export default function PresupuestosPage() {
 
                   <div className="flex flex-wrap items-center gap-2">
                     <select
-                      value={b.status}
+                      value={
+                        (BUDGET_STATUSES as readonly string[]).includes(b.status)
+                          ? b.status
+                          : "Enviado"
+                      }
                       onChange={(e) => updateStatus(b.id, e.target.value)}
                       className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300"
                     >

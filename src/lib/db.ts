@@ -732,6 +732,12 @@ async function migrateSchema(db: AsyncDb) {
   await db.exec(
     "UPDATE appointments SET professional_name = 'Dra. Barbara Luciano' WHERE professional_name = 'Dra. Barbara Luciana';"
   );
+  await db.exec(
+    "UPDATE budgets SET status = 'Enviado' WHERE status = 'Borrador';"
+  );
+  await db.exec(
+    "UPDATE budgets SET status = CASE WHEN paid_amount >= total_amount AND total_amount > 0 THEN 'Finalizado' ELSE 'En curso' END WHERE status = 'Aprobado';"
+  );
 
   const adminCnt = await db.prepare("SELECT COUNT(*) as cnt FROM admin_users").get<{ cnt: number }>();
   if (Number(adminCnt?.cnt ?? 0) === 0) {
