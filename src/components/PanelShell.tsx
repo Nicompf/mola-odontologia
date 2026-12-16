@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   CalendarCheck,
+  ChevronDown,
   DollarSign,
   ExternalLink,
   FileText,
@@ -15,11 +16,18 @@ import {
   LogOut,
   Menu,
   MessageCircle,
+  Shield,
   Users,
   Wallet,
   X,
 } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeToggle";
+
+const PREPAGAS_LINKS = [
+  { label: "SANCOR", href: "https://traditum.odontocube.com/usuario/login" },
+  { label: "FEDERACION", href: "https://fopc.org.ar/" },
+  { label: "OSDE", href: "https://www.osde.com.ar/" },
+] as const;
 
 const NAV_ITEMS: Array<{
   href: string;
@@ -55,6 +63,7 @@ export function PanelShell({
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [prepagasOpen, setPrepagasOpen] = useState(false);
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newUsername, setNewUsername] = useState("");
@@ -94,18 +103,53 @@ export function PanelShell({
       const Icon = item.icon;
       if (item.external) {
         return (
-          <a
-            key={item.href}
-            href={item.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={onNavigate}
-            className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white"
-          >
-            <Icon className="h-4 w-4 text-slate-400" />
-            <span className="flex-1">{item.label}</span>
-            <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
-          </a>
+          <div key={item.href} className="space-y-1">
+            <a
+              href={item.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={onNavigate}
+              className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white"
+            >
+              <Icon className="h-4 w-4 text-slate-400" />
+              <span className="flex-1">{item.label}</span>
+              <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
+            </a>
+
+            <div>
+              <button
+                type="button"
+                onClick={() => setPrepagasOpen((v) => !v)}
+                aria-expanded={prepagasOpen}
+                className="flex items-center gap-3 w-full rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white text-left"
+              >
+                <Shield className="h-4 w-4 text-slate-400" />
+                <span className="flex-1">Prepagas</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                    prepagasOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+              {prepagasOpen && (
+                <div className="mt-1 ml-4 pl-3 border-l border-slate-200 dark:border-slate-700 space-y-1">
+                  {PREPAGAS_LINKS.map((prep) => (
+                    <a
+                      key={prep.label}
+                      href={prep.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={onNavigate}
+                      className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-blue-700 dark:hover:text-blue-300 transition-colors"
+                    >
+                      <span>{prep.label}</span>
+                      <ExternalLink className="h-3 w-3 text-slate-400 shrink-0" />
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         );
       }
 
@@ -178,7 +222,7 @@ export function PanelShell({
           </span>
         </div>
 
-        <nav className="flex-1 px-3 py-4 space-y-1">
+        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
           {renderNavLinks()}
         </nav>
 
@@ -208,7 +252,7 @@ export function PanelShell({
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <nav className="flex-1 px-3 py-4 space-y-1">
+            <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
               {renderNavLinks(() => setMobileOpen(false))}
             </nav>
             {sidebarFooter}
