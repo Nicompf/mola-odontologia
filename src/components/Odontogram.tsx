@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Eraser } from "lucide-react";
 
 export type OdontogramStatus = "realizado" | "a_realizar" | "realizado_a_realizar";
@@ -20,6 +20,11 @@ export interface ToothState {
 }
 
 export type OdontogramData = Record<string, ToothState>;
+
+export interface OdontogramState {
+  teeth: OdontogramData;
+  observations: string;
+}
 
 const PERMANENT_Q1 = ["18", "17", "16", "15", "14", "13", "12", "11"];
 const PERMANENT_Q2 = ["21", "22", "23", "24", "25", "26", "27", "28"];
@@ -42,17 +47,26 @@ const TOOL_OPTIONS: { value: OdontogramTool; label: string }[] = [
   { value: "borrar", label: "Borrar" },
 ];
 
-export function parseOdontogramJson(raw?: string | null): OdontogramData {
-  if (!raw) return {};
+export function parseOdontogramJson(raw?: string | null): OdontogramState {
+  if (!raw) return { teeth: {}, observations: "" };
   try {
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as OdontogramData;
+      if ("teeth" in parsed && parsed.teeth && typeof parsed.teeth === "object") {
+        return {
+          teeth: parsed.teeth as OdontogramData,
+          observations: typeof parsed.observations === "string" ? parsed.observations : "",
+        };
+      }
+      return {
+        teeth: parsed as OdontogramData,
+        observations: "",
+      };
     }
   } catch {
     // JSON inválido: devolvemos odontograma vacío sin romper la vista
   }
-  return {};
+  return { teeth: {}, observations: "" };
 }
 
 const STATUS_STYLES: Record<OdontogramStatus, { fill: string; stroke: string }> = {
@@ -237,22 +251,45 @@ export function Odontogram({
   onSaved,
 }: {
   patientId: number;
-  initialData: OdontogramData;
+  initialData: OdontogramState;
   onSaved?: (serialized: string) => void;
 }) {
-  const [data, setData] = useState<OdontogramData>(initialData);
+  const [data, setData] = useState<OdontogramData>(initialData.teeth);
+  const [observations, setObservations] = useState<string>(initialData.observations);
   const [tool, setTool] = useState<OdontogramTool>("restauracion");
   const [status, setStatus] = useState<OdontogramStatus>("a_realizar");
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const obsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestTeethRef = useRef<OdontogramData>(initialData.teeth);
+  const lastSavedObsRef = useRef<string>(initialData.observations);
 
-  async function persistOdontogram(next: OdontogramData) {
-    setData(next);
+  useEffect(() => {
+    latestTeethRef.current = data;
+  }, [data]);
+
+  useEffect(() => {
+    return () => {
+      if (obsTimerRef.current) clearTimeout(obsTimerRef.current);
+    };
+  }, []);
+
+  async function persistOdontogram(nextTeeth: OdontogramData, nextObservations: string) {
+    if (obsTimerRef.current) {
+      clearTimeout(obsTimerRef.current);
+      obsTimerRef.current = null;
+    }
+    latestTeethRef.current = nextTeeth;
+    setData(nextTeeth);
     setSaving(true);
     setSavedNotice(false);
     try {
-      const serialized = JSON.stringify(next);
+      const payload: OdontogramState = {
+        teeth: nextTeeth,
+        observations: nextObservations,
+      };
+      const serialized = JSON.stringify(payload);
       const res = await fetch(`/api/patients/${patientId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -262,11 +299,27 @@ export function Odontogram({
         }),
       });
       if (res.ok) {
+        lastSavedObsRef.current = nextObservations;
         setSavedNotice(true);
         onSaved?.(serialized);
       }
     } finally {
       setSaving(false);
+    }
+  }
+
+  function handleObservationsChange(val: string) {
+    setObservations(val);
+    setSavedNotice(false);
+    if (obsTimerRef.current) clearTimeout(obsTimerRef.current);
+    obsTimerRef.current = setTimeout(() => {
+      void persistOdontogram(latestTeethRef.current, val);
+    }, 600);
+  }
+
+  function handleObservationsBlur() {
+    if (observations !== lastSavedObsRef.current) {
+      void persistOdontogram(latestTeethRef.current, observations);
     }
   }
 
@@ -292,7 +345,7 @@ export function Odontogram({
         surfaces: hasSurfaces ? nextSurfaces : undefined,
       };
     }
-    void persistOdontogram(next);
+    void persistOdontogram(next, observations);
   }
 
   function handleClickWholeTooth(code: string) {
@@ -301,7 +354,7 @@ export function Odontogram({
 
     if (tool === "borrar") {
       delete next[code];
-      void persistOdontogram(next);
+      void persistOdontogram(next, observations);
       return;
     }
 
@@ -326,7 +379,7 @@ export function Odontogram({
       };
     }
 
-    void persistOdontogram(next);
+    void persistOdontogram(next, observations);
   }
 
   function renderQuadrant(codes: string[]) {
@@ -413,7 +466,8 @@ export function Odontogram({
                 type="button"
                 onClick={() => {
                   setConfirmClear(false);
-                  void persistOdontogram({});
+                  setObservations("");
+                  void persistOdontogram({}, "");
                 }}
                 className="rounded-md bg-rose-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-rose-700"
               >
@@ -474,6 +528,21 @@ export function Odontogram({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Observaciones del odontograma */}
+      <div className="space-y-1.5 pt-1">
+        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+          Observaciones
+        </label>
+        <textarea
+          rows={2}
+          value={observations}
+          onChange={(e) => handleObservationsChange(e.target.value)}
+          onBlur={handleObservationsBlur}
+          placeholder="Observaciones del odontograma..."
+          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950/60 px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
+        />
       </div>
 
       {/* Referencias */}
