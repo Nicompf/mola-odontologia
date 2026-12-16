@@ -5,7 +5,13 @@ import { Check, Eraser } from "lucide-react";
 
 export type OdontogramStatus = "realizado" | "a_realizar";
 export type ToothSurfaceKey = "top" | "left" | "center" | "right" | "bottom";
-export type WholeToothSymbol = "extraccion" | "corona" | "protesis" | "sellador";
+export type WholeToothSymbol =
+  | "extraccion"
+  | "corona"
+  | "protesis"
+  | "sellador"
+  | "no_erupcionado"
+  | "implante";
 export type OdontogramTool = "restauracion" | WholeToothSymbol | "borrar";
 
 export interface ToothState {
@@ -31,7 +37,9 @@ const TOOL_OPTIONS: { value: OdontogramTool; label: string }[] = [
   { value: "corona", label: "Coronas (O)" },
   { value: "protesis", label: "Prótesis Removible (—)" },
   { value: "sellador", label: "Sellador (▲)" },
-  { value: "borrar", label: "Borrar pieza" },
+  { value: "no_erupcionado", label: "No erupcionado (NE)" },
+  { value: "implante", label: "Implante (I)" },
+  { value: "borrar", label: "Borrar" },
 ];
 
 export function parseOdontogramJson(raw?: string | null): OdontogramData {
@@ -179,6 +187,27 @@ function ToothCell({
                 fill={symbolStrokeColor(symbol.status)}
               />
             )}
+            {symbol.kind === "implante" && (
+              <g stroke={symbolStrokeColor(symbol.status)} strokeWidth="2.5" strokeLinecap="round">
+                <line x1="7" y1="5" x2="19" y2="5" />
+                <line x1="13" y1="5" x2="13" y2="23" />
+                <line x1="9" y1="14" x2="17" y2="14" />
+                <line x1="7" y1="23" x2="19" y2="23" />
+              </g>
+            )}
+            {symbol.kind === "no_erupcionado" && (
+              <text
+                x="13"
+                y="18.5"
+                textAnchor="middle"
+                fontSize="12"
+                fontWeight="800"
+                fontFamily="sans-serif"
+                fill={symbolStrokeColor(symbol.status)}
+              >
+                NE
+              </text>
+            )}
           </svg>
         )}
       </div>
@@ -309,7 +338,7 @@ export function Odontogram({
             Odontograma Digital
           </h3>
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Tocá cada cara del diente (Restauración) o la pieza completa (Extracción, Corona, Prótesis, Sellador)
+            Tocá cada cara del diente (Restauración) o la pieza completa (Extracción, Corona, Prótesis, Sellador, No erupcionado, Implante)
           </p>
         </div>
 
@@ -445,6 +474,12 @@ export function Odontogram({
           </span>
           <span>
             <strong>▲</strong> - Sellador
+          </span>
+          <span>
+            <strong className="font-mono">NE</strong> - No erupcionado
+          </span>
+          <span>
+            <strong className="font-mono">I</strong> - Implante
           </span>
         </div>
         <div className="flex items-center gap-3 font-semibold">
