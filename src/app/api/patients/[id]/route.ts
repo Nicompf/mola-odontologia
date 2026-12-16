@@ -66,6 +66,23 @@ export async function PATCH(
   const body = await req.json();
   const db = await getDb();
 
+  if (body.kind === "odontogram") {
+    const existingPatient = await db
+      .prepare("SELECT id FROM patients WHERE id = ?")
+      .get<{ id: number }>(patientId);
+    if (!existingPatient) {
+      return Response.json({ error: "Paciente no encontrado." }, { status: 404 });
+    }
+    const serialized =
+      typeof body.odontogram === "string"
+        ? body.odontogram
+        : JSON.stringify(body.odontogram ?? {});
+    await db
+      .prepare("UPDATE patients SET odontogram_json = ? WHERE id = ?")
+      .run(serialized, patientId);
+    return Response.json({ ok: true, odontogram_json: serialized });
+  }
+
   if (body.kind === "clinical_note") {
     const noteId = Number(body.note_id);
     const procedureName = String(body.procedure_name ?? "").trim();

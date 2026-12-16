@@ -80,6 +80,7 @@ const SCHEMA_TABLES_SQL = `
     affiliate_number TEXT NOT NULL DEFAULT '',
     allergies TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
+    odontogram_json TEXT NOT NULL DEFAULT '{}',
     source TEXT NOT NULL DEFAULT 'Panel',
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
   );
@@ -722,6 +723,7 @@ async function migrateSchema(db: AsyncDb) {
   await ensureColumn(db, "appointments", "affiliate_number", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, "patients", "source", "TEXT NOT NULL DEFAULT 'Panel'");
   await ensureColumn(db, "patients", "insurance_plan", "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, "patients", "odontogram_json", "TEXT NOT NULL DEFAULT '{}'");
   await ensureColumn(db, "clinical_notes", "procedure_code", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, "clinical_notes", "surface", "TEXT NOT NULL DEFAULT ''");
   await db.exec(

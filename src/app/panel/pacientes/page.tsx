@@ -19,6 +19,7 @@ import {
   UserPlus,
   X,
 } from "lucide-react";
+import { Odontogram, parseOdontogramJson } from "@/components/Odontogram";
 import { PanelShell } from "@/components/PanelShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { formatDateAR, formatMoney, todayISO } from "@/lib/format";
@@ -38,6 +39,7 @@ interface Patient {
   affiliate_number: string;
   allergies: string;
   notes: string;
+  odontogram_json?: string;
   source?: string;
   docs_count?: number;
 }
@@ -1278,6 +1280,23 @@ export default function PacientesPage() {
                   )}
                 </div>
               </div>
+
+              {/* Odontograma Digital */}
+              <Odontogram
+                key={selectedDetail.patient.id}
+                patientId={selectedDetail.patient.id}
+                initialData={parseOdontogramJson(selectedDetail.patient.odontogram_json)}
+                onSaved={(serialized) => {
+                  setSelectedDetail((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          patient: { ...prev.patient, odontogram_json: serialized },
+                        }
+                      : null
+                  );
+                }}
+              />
             </div>
           )}
         </div>
