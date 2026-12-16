@@ -65,32 +65,56 @@ export async function POST(req: NextRequest) {
   const authError = await requireApiAuth();
   if (authError) return authError;
   const body = await req.json();
+  const quickCreate = Boolean(body.quick_create);
   const fullName = String(body.full_name ?? "").trim();
   const phone = String(body.phone ?? "").trim();
 
-  if (!fullName || !phone) {
+  if (!quickCreate && (!fullName || !phone)) {
     return Response.json({ error: "Nombre y teléfono son obligatorios." }, { status: 400 });
   }
 
+  const resolvedName = fullName || "Sin nombre";
+  const createdAtParam = String(body.created_at ?? "").trim().slice(0, 10);
+
   const db = await getDb();
-  const res = await db
-    .prepare(`
-      INSERT INTO patients (
-        full_name, dni, phone, email, birth_date, insurance_id, insurance_plan, affiliate_number, allergies, notes, source
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Panel')
-    `)
-    .run(
-      fullName,
-      String(body.dni ?? "").trim(),
-      phone,
-      String(body.email ?? "").trim(),
-      String(body.birth_date ?? "").trim(),
-      body.insurance_id ? Number(body.insurance_id) : null,
-      String(body.insurance_plan ?? "").trim(),
-      String(body.affiliate_number ?? "").trim(),
-      String(body.allergies ?? "").trim(),
-      String(body.notes ?? "").trim()
-    );
+  const res = createdAtParam
+    ? await db
+        .prepare(`
+          INSERT INTO patients (
+            full_name, dni, phone, email, birth_date, insurance_id, insurance_plan, affiliate_number, allergies, notes, source, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Panel', ?)
+        `)
+        .run(
+          resolvedName,
+          String(body.dni ?? "").trim(),
+          phone,
+          String(body.email ?? "").trim(),
+          String(body.birth_date ?? "").trim(),
+          body.insurance_id ? Number(body.insurance_id) : null,
+          String(body.insurance_plan ?? "").trim(),
+          String(body.affiliate_number ?? "").trim(),
+          String(body.allergies ?? "").trim(),
+          String(body.notes ?? "").trim(),
+          createdAtParam
+        )
+    : await db
+        .prepare(`
+          INSERT INTO patients (
+            full_name, dni, phone, email, birth_date, insurance_id, insurance_plan, affiliate_number, allergies, notes, source
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Panel')
+        `)
+        .run(
+          resolvedName,
+          String(body.dni ?? "").trim(),
+          phone,
+          String(body.email ?? "").trim(),
+          String(body.birth_date ?? "").trim(),
+          body.insurance_id ? Number(body.insurance_id) : null,
+          String(body.insurance_plan ?? "").trim(),
+          String(body.affiliate_number ?? "").trim(),
+          String(body.allergies ?? "").trim(),
+          String(body.notes ?? "").trim()
+        );
 
   const patient = await db
     .prepare(`

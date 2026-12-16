@@ -37,6 +37,10 @@ export function DailyCashLedgerTab({
   const [amount, setAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<string>("Efectivo");
   const [movPatientId, setMovPatientId] = useState("");
+  const [newPatDate, setNewPatDate] = useState("");
+  const [newPatFirstName, setNewPatFirstName] = useState("");
+  const [newPatLastName, setNewPatLastName] = useState("");
+  const [savingQuickPatient, setSavingQuickPatient] = useState(false);
   const [movProfId, setMovProfId] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; targetDate?: string } | null>(null);
@@ -53,11 +57,61 @@ export function DailyCashLedgerTab({
   const [editProfId, setEditProfId] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
 
+  function calcProfessionalFee(profIdStr: string, rawAmount: string | number) {
+    const prof = professionals.find((pr) => String(pr.id) === String(profIdStr));
+    if (!prof) return null;
+    const amt = Number(rawAmount) || 0;
+    return {
+      prof,
+      feeAmount: Math.round((amt * prof.fee_percent) / 100),
+    };
+  }
+
+  async function createQuickPatient(fallbackDate: string): Promise<number | null> {
+    const fullName = [newPatFirstName.trim(), newPatLastName.trim()].filter(Boolean).join(" ");
+    const res = await fetch("/api/patients", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        quick_create: true,
+        full_name: fullName,
+        created_at: (newPatDate || fallbackDate).trim(),
+      }),
+    });
+    if (!res.ok) return null;
+    const result = await res.json();
+    const createdId = result.patient?.id ? Number(result.patient.id) : null;
+    setNewPatFirstName("");
+    setNewPatLastName("");
+    setNewPatDate("");
+    return createdId;
+  }
+
+  async function handleQuickSavePatient() {
+    setSavingQuickPatient(true);
+    try {
+      const createdId = await createQuickPatient(movDate || selectedDate || data.today);
+      if (createdId) {
+        setMovPatientId(String(createdId));
+        await onRefresh();
+      }
+    } finally {
+      setSavingQuickPatient(false);
+    }
+  }
+
   async function addCashMovement(e: React.FormEvent) {
     e.preventDefault();
     setFeedback(null);
     const activeDay = selectedDate || data.today;
     const effectiveDate = movDate || activeDay;
+
+    let resolvedPatientId: number | null =
+      movPatientId && movPatientId !== "__new__" ? Number(movPatientId) : null;
+    if (movPatientId === "__new__") {
+      resolvedPatientId = await createQuickPatient(effectiveDate);
+    }
+
     const res = await fetch("/api/cash", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -68,13 +122,16 @@ export function DailyCashLedgerTab({
         description,
         amount: Number(amount),
         payment_method: paymentMethod,
-        patient_id: movPatientId ? Number(movPatientId) : null,
+        patient_id: resolvedPatientId,
         professional_id: movProfId ? Number(movProfId) : null,
       }),
     });
     if (res.ok) {
       setDescription("");
       setAmount("");
+      if (movPatientId === "__new__") {
+        setMovPatientId("");
+      }
       if (effectiveDate !== activeDay) {
         setFeedback({
           text: `Movimiento registrado en la fecha ${formatDateAR(effectiveDate)}.`,
@@ -357,10 +414,16 @@ export function DailyCashLedgerTab({
                 </label>
                 <select
                   value={movPatientId}
-                  onChange={(e) => setMovPatientId(e.target.value)}
+                  onChange={(e) => {
+                    setMovPatientId(e.target.value);
+                    if (e.target.value === "__new__") {
+                      setNewPatDate(movDate || selectedDate || data.today);
+                    }
+                  }}
                   className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs bg-white dark:bg-slate-900"
                 >
                   <option value="">-- Ninguno --</option>
+                  <option value="__new__">+ Nuevo...</option>
                   {data.patients.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.full_name}
@@ -380,12 +443,72 @@ export function DailyCashLedgerTab({
                   <option value="">-- Ninguno --</option>
                   {professionals.map((pr) => (
                     <option key={pr.id} value={pr.id}>
-                      {pr.name}
+                      {pr.name} ({pr.fee_percent}%)
                     </option>
                   ))}
                 </select>
               </div>
             </div>
+
+            {movPatientId === "__new__" && (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                    Nuevo paciente (campos opcionales)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMovPatientId("")}
+                    className="text-[11px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                    Fecha
+                  </label>
+                  <input
+                    type="date"
+                    value={newPatDate || movDate || selectedDate || data.today}
+                    onChange={(e) => setNewPatDate(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                      Nombre
+                    </label>
+                    <input
+                      value={newPatFirstName}
+                      onChange={(e) => setNewPatFirstName(e.target.value)}
+                      placeholder="Nombre"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                      Apellido
+                    </label>
+                    <input
+                      value={newPatLastName}
+                      onChange={(e) => setNewPatLastName(e.target.value)}
+                      placeholder="Apellido"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingQuickPatient}
+                  onClick={() => void handleQuickSavePatient()}
+                  className="w-full rounded-lg bg-slate-800 dark:bg-slate-700 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-700 dark:hover:bg-slate-600 disabled:opacity-50"
+                >
+                  {savingQuickPatient ? "Guardando paciente..." : "Guardar paciente ahora"}
+                </button>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -414,6 +537,22 @@ export function DailyCashLedgerTab({
                 />
               </div>
             </div>
+
+            {type === "ingreso" && (() => {
+              const calc = calcProfessionalFee(movProfId, amount);
+              if (!calc) return null;
+              return (
+                <div className="rounded-xl border border-blue-200 dark:border-blue-800/60 bg-blue-50/70 dark:bg-blue-950/40 px-3 py-2 text-[11px] space-y-0.5">
+                  <div className="flex items-center justify-between font-semibold text-blue-900 dark:text-blue-200">
+                    <span>Honorario ({calc.prof.fee_percent}% acordado):</span>
+                    <span>{formatMoney(calc.feeAmount)}</span>
+                  </div>
+                  <p className="text-[10px] text-blue-700 dark:text-blue-300">
+                    Se suma automáticamente en Honorarios por Profesional (Gastos, Honorarios y Flujo).
+                  </p>
+                </div>
+              );
+            })()}
 
             <button
               type="submit"
@@ -444,22 +583,37 @@ export function DailyCashLedgerTab({
                     </td>
                   </tr>
                 ) : (
-                  data.daily.movements.map((m) => (
+                  data.daily.movements.map((m) => {
+                    const feeInfo =
+                      m.type === "ingreso" && m.professional_id
+                        ? calcProfessionalFee(String(m.professional_id), m.amount)
+                        : null;
+                    const primaryLabel =
+                      m.description ||
+                      m.patient_name ||
+                      m.category ||
+                      (m.type === "ingreso" ? "Ingreso en caja" : "Egreso en caja");
+                    const subParts = [
+                      m.patient_name && m.description && !m.description.includes(m.patient_name)
+                        ? m.patient_name
+                        : null,
+                      m.category,
+                      m.professional_name,
+                      feeInfo
+                        ? `Hon. ${feeInfo.prof.fee_percent}%: ${formatMoney(feeInfo.feeAmount)}`
+                        : null,
+                    ].filter(Boolean);
+                    return (
                     <tr key={m.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/70">
                       <td className="px-4 py-3">
                         <StatusBadge value={m.type} />
                       </td>
                       <td className="px-4 py-3">
                         <p className="font-semibold text-slate-900 dark:text-slate-100">
-                          {m.description ||
-                            m.category ||
-                            m.patient_name ||
-                            (m.type === "ingreso" ? "Ingreso en caja" : "Egreso en caja")}
+                          {primaryLabel}
                         </p>
-                        {(m.category || m.professional_name) && (
-                          <p className="text-slate-400">
-                            {[m.category, m.professional_name].filter(Boolean).join(" · ")}
-                          </p>
+                        {subParts.length > 0 && (
+                          <p className="text-slate-400">{subParts.join(" · ")}</p>
                         )}
                       </td>
                       <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{m.payment_method}</td>
@@ -512,7 +666,8 @@ export function DailyCashLedgerTab({
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -662,12 +817,28 @@ export function DailyCashLedgerTab({
                     <option value="">-- Ninguno --</option>
                     {professionals.map((pr) => (
                       <option key={pr.id} value={pr.id}>
-                        {pr.name}
+                        {pr.name} ({pr.fee_percent}%)
                       </option>
                     ))}
                   </select>
                 </div>
               </div>
+
+              {editType === "ingreso" && (() => {
+                const calc = calcProfessionalFee(editProfId, editAmount);
+                if (!calc) return null;
+                return (
+                  <div className="rounded-xl border border-blue-200 dark:border-blue-800/60 bg-blue-50/70 dark:bg-blue-950/40 px-3 py-2 text-[11px] space-y-0.5">
+                    <div className="flex items-center justify-between font-semibold text-blue-900 dark:text-blue-200">
+                      <span>Honorario ({calc.prof.fee_percent}% acordado):</span>
+                      <span>{formatMoney(calc.feeAmount)}</span>
+                    </div>
+                    <p className="text-[10px] text-blue-700 dark:text-blue-300">
+                      Se actualiza automáticamente en Honorarios por Profesional.
+                    </p>
+                  </div>
+                );
+              })()}
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
