@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Check, Eraser } from "lucide-react";
 
-export type OdontogramStatus = "realizado" | "a_realizar";
+export type OdontogramStatus = "realizado" | "a_realizar" | "realizado_a_realizar";
 export type ToothSurfaceKey = "top" | "left" | "center" | "right" | "bottom";
 export type WholeToothSymbol =
   | "extraccion"
@@ -55,14 +55,30 @@ export function parseOdontogramJson(raw?: string | null): OdontogramData {
   return {};
 }
 
+const STATUS_STYLES: Record<OdontogramStatus, { fill: string; stroke: string }> = {
+  realizado: {
+    fill: "bg-red-500/90 hover:bg-red-500",
+    stroke: "#dc2626",
+  },
+  a_realizar: {
+    fill: "bg-blue-500/90 hover:bg-blue-500",
+    stroke: "#2563eb",
+  },
+  realizado_a_realizar: {
+    fill: "bg-emerald-500/90 hover:bg-emerald-500",
+    stroke: "#16a34a",
+  },
+};
+
 function surfaceFillClass(status?: OdontogramStatus): string {
-  if (status === "realizado") return "bg-red-500/90 hover:bg-red-500";
-  if (status === "a_realizar") return "bg-blue-500/90 hover:bg-blue-500";
-  return "bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800";
+  if (!status) {
+    return "bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800";
+  }
+  return STATUS_STYLES[status]?.fill ?? "bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800";
 }
 
 function symbolStrokeColor(status: OdontogramStatus): string {
-  return status === "realizado" ? "#dc2626" : "#2563eb";
+  return STATUS_STYLES[status]?.stroke ?? "#2563eb";
 }
 
 function ToothCell({
@@ -383,6 +399,7 @@ export function Odontogram({
           >
             <option value="a_realizar">A realizar (Azul)</option>
             <option value="realizado">Realizado (Rojo)</option>
+            <option value="realizado_a_realizar">Realizado a realizar (Verde)</option>
           </select>
         </div>
 
@@ -482,7 +499,7 @@ export function Odontogram({
             <strong className="font-mono">I</strong> - Implante
           </span>
         </div>
-        <div className="flex items-center gap-3 font-semibold">
+        <div className="flex flex-wrap items-center gap-3 font-semibold">
           <span className="inline-flex items-center gap-1.5 text-red-600 dark:text-red-400">
             <span className="h-2.5 w-2.5 rounded-sm bg-red-600 inline-block" />
             Rojo: Realizado
@@ -490,6 +507,10 @@ export function Odontogram({
           <span className="inline-flex items-center gap-1.5 text-blue-600 dark:text-blue-400">
             <span className="h-2.5 w-2.5 rounded-sm bg-blue-600 inline-block" />
             Azul: A realizar
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+            <span className="h-2.5 w-2.5 rounded-sm bg-emerald-600 inline-block" />
+            Verde: Realizado a realizar
           </span>
         </div>
       </div>
