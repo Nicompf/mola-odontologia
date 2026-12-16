@@ -65,8 +65,8 @@ const STATUS_STYLES: Record<OdontogramStatus, { fill: string; stroke: string }> 
     stroke: "#2563eb",
   },
   realizado_a_realizar: {
-    fill: "bg-violet-500/90 hover:bg-violet-500",
-    stroke: "#7c3aed",
+    fill: "bg-pink-400/95 hover:bg-pink-400",
+    stroke: "#f472b6",
   },
 };
 
@@ -399,7 +399,7 @@ export function Odontogram({
           >
             <option value="a_realizar">A realizar (Azul)</option>
             <option value="realizado">Realizado (Rojo)</option>
-            <option value="realizado_a_realizar">Realizado a realizar (Violeta)</option>
+            <option value="realizado_a_realizar">Realizado a realizar (Rosa)</option>
           </select>
         </div>
 
@@ -508,9 +508,9 @@ export function Odontogram({
             <span className="h-2.5 w-2.5 rounded-sm bg-blue-600 inline-block" />
             Azul: A realizar
           </span>
-          <span className="inline-flex items-center gap-1.5 text-violet-600 dark:text-violet-400">
-            <span className="h-2.5 w-2.5 rounded-sm bg-violet-600 inline-block" />
-            Violeta: Realizado a realizar
+          <span className="inline-flex items-center gap-1.5 text-pink-500 dark:text-pink-300">
+            <span className="h-2.5 w-2.5 rounded-sm bg-pink-400 inline-block" />
+            Rosa: Realizado a realizar
           </span>
         </div>
       </div>
