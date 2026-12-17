@@ -42,3 +42,6 @@ next-env.d.ts
 
 # local sqlite database
 /data/*.db*
+
+# local backups (keep sensitive clinical/billing data out of git)
+/backups/

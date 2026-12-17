@@ -1,0 +1,19 @@
+[
+  "settings",
+  "professionals",
+  "insurances",
+  "patients",
+  "clinical_notes",
+  "patient_documents",
+  "appointments",
+  "budgets",
+  "budget_items",
+  "fixed_expenses",
+  "patient_charges",
+  "insurance_claims",
+  "cash_movements",
+  "whatsapp_templates",
+  "whatsapp_logs",
+  "admin_users",
+  "audit_logs"
+]
