@@ -755,10 +755,10 @@ export function MonthlyResultsTab({
             <thead className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase">
               <tr>
                 <th className="px-4 py-2.5 font-semibold">Profesional</th>
-                <th className="px-4 py-2.5 font-semibold text-right">Producción Cobrada</th>
+                <th className="px-4 py-2.5 font-semibold text-right">Monto Total</th>
                 <th className="px-4 py-2.5 font-semibold text-right">% Acordado</th>
-                <th className="px-4 py-2.5 font-semibold text-right">Honorario Calc.</th>
                 <th className="px-4 py-2.5 font-semibold text-right">Liquidado</th>
+                <th className="px-4 py-2.5 font-semibold text-right">% Consultorio</th>
                 <th className="px-4 py-2.5 font-semibold text-right">Pendiente</th>
                 <th className="px-4 py-2.5 text-right">Acción</th>
               </tr>
@@ -771,6 +771,8 @@ export function MonthlyResultsTab({
                     ? Math.max(0, Math.min(100, Number(draftPct) || 0))
                     : pf.fee_percent;
                 const calculatedFee = Math.round((pf.produccion_mes * effectivePct) / 100);
+                const clinicPercent = Math.round((100 - effectivePct) * 100) / 100;
+                const clinicAmount = Math.max(0, Math.round(pf.produccion_mes - calculatedFee));
                 const pendingFee = Math.max(0, calculatedFee - pf.honorario_pagado);
                 return (
                   <tr key={pf.id}>
@@ -808,11 +810,19 @@ export function MonthlyResultsTab({
                     <td className="px-4 py-3 text-right font-semibold text-slate-900 dark:text-slate-100">
                       {formatMoney(calculatedFee)}
                     </td>
-                    <td className="px-4 py-3 text-right text-emerald-700 dark:text-emerald-300 font-semibold">
-                      {formatMoney(pf.honorario_pagado)}
+                    <td className="px-4 py-3 text-right text-emerald-700 dark:text-emerald-300 font-semibold whitespace-nowrap">
+                      {clinicPercent}%{" "}
+                      <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        ({formatMoney(clinicAmount)})
+                      </span>
                     </td>
                     <td className="px-4 py-3 text-right font-bold text-amber-700 dark:text-amber-300">
-                      {formatMoney(pendingFee)}
+                      <div>{formatMoney(pendingFee)}</div>
+                      {pf.honorario_pagado > 0 && (
+                        <div className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                          Abonado: {formatMoney(pf.honorario_pagado)}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-right">
                       <button
