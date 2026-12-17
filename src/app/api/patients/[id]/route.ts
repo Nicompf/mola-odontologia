@@ -128,6 +128,44 @@ export async function PATCH(
     return Response.json({ note });
   }
 
+  if (body.kind === "clinical_note_billing") {
+    const noteId = Number(body.note_id);
+    if (!noteId) {
+      return Response.json({ error: "Registro inválido." }, { status: 400 });
+    }
+
+    const existingNote = await db
+      .prepare("SELECT id, billed_date, billed FROM clinical_notes WHERE id = ? AND patient_id = ?")
+      .get<{ id: number; billed_date?: string; billed?: number }>(noteId, patientId);
+    if (!existingNote) {
+      return Response.json({ error: "Registro no encontrado." }, { status: 404 });
+    }
+
+    const nextBilledDate =
+      body.billed_date !== undefined
+        ? String(body.billed_date ?? "").trim().slice(0, 10)
+        : (existingNote.billed_date ?? "");
+    const nextBilled =
+      body.billed !== undefined
+        ? body.billed
+          ? 1
+          : 0
+        : existingNote.billed
+          ? 1
+          : 0;
+
+    await db
+      .prepare(
+        "UPDATE clinical_notes SET billed_date = ?, billed = ? WHERE id = ? AND patient_id = ?"
+      )
+      .run(nextBilledDate, nextBilled, noteId, patientId);
+
+    const note = await db
+      .prepare("SELECT * FROM clinical_notes WHERE id = ?")
+      .get(noteId);
+    return Response.json({ note });
+  }
+
   const existing = await db
     .prepare("SELECT * FROM patients WHERE id = ?")
     .get<{

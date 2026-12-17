@@ -137,6 +137,8 @@ interface PatientDetail {
     surface?: string;
     procedure_name: string;
     notes: string;
+    billed_date?: string;
+    billed?: number;
     created_at: string;
   }[];
   appointments: {
@@ -568,6 +570,55 @@ export default function PacientesPage() {
       }
     } finally {
       setSavingNoteId(null);
+    }
+  }
+
+  async function updateClinicalNoteBilling(
+    noteId: number,
+    updates: { billed_date?: string; billed?: boolean }
+  ) {
+    if (!selectedDetail) return;
+    const currentPatientId = selectedDetail.patient.id;
+    setSelectedDetail((prev) => {
+      if (!prev || prev.patient.id !== currentPatientId) return prev;
+      return {
+        ...prev,
+        clinicalNotes: prev.clinicalNotes.map((item) =>
+          item.id === noteId
+            ? {
+                ...item,
+                ...(updates.billed_date !== undefined ? { billed_date: updates.billed_date } : {}),
+                ...(updates.billed !== undefined ? { billed: updates.billed ? 1 : 0 } : {}),
+              }
+            : item
+        ),
+      };
+    });
+
+    const res = await fetch(`/api/patients/${currentPatientId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kind: "clinical_note_billing",
+        note_id: noteId,
+        ...updates,
+      }),
+    });
+    if (res.ok) {
+      const payload = await res.json();
+      if (payload.note) {
+        setSelectedDetail((prev) => {
+          if (!prev || prev.patient.id !== currentPatientId) return prev;
+          return {
+            ...prev,
+            clinicalNotes: prev.clinicalNotes.map((item) =>
+              item.id === noteId ? { ...item, ...payload.note } : item
+            ),
+          };
+        });
+      }
+    } else {
+      await openPatient(currentPatientId);
     }
   }
 
@@ -1291,6 +1342,41 @@ export default function PacientesPage() {
                                 {cn.notes}
                               </p>
                             )}
+                            <div className="pt-1.5 border-t border-slate-200/70 dark:border-slate-700/70 flex flex-wrap items-center justify-end gap-2">
+                              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                Mes facturado
+                              </span>
+                              <input
+                                type="date"
+                                value={cn.billed_date ?? ""}
+                                onChange={(e) =>
+                                  void updateClinicalNoteBilling(cn.id, {
+                                    billed_date: e.target.value,
+                                  })
+                                }
+                                aria-label="Mes facturado"
+                                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] text-slate-800 dark:text-slate-100"
+                              />
+                              <button
+                                type="button"
+                                role="checkbox"
+                                aria-checked={Boolean(cn.billed)}
+                                aria-label={cn.billed ? "Facturado" : "Marcar como facturado"}
+                                title={cn.billed ? "Facturado (clic para desmarcar)" : "Marcar como facturado"}
+                                onClick={() =>
+                                  void updateClinicalNoteBilling(cn.id, {
+                                    billed: !cn.billed,
+                                  })
+                                }
+                                className={`h-6 w-6 rounded-md border flex items-center justify-center transition-colors shrink-0 ${
+                                  cn.billed
+                                    ? "border-emerald-500 bg-emerald-500 text-white shadow-sm"
+                                    : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-transparent hover:border-emerald-400"
+                                }`}
+                              >
+                                <Check className="h-3.5 w-3.5 stroke-[3]" />
+                              </button>
+                            </div>
                           </>
                         )}
                                 </div>

@@ -94,6 +94,8 @@ const SCHEMA_TABLES_SQL = `
     surface TEXT NOT NULL DEFAULT '',
     procedure_name TEXT NOT NULL,
     notes TEXT NOT NULL DEFAULT '',
+    billed_date TEXT NOT NULL DEFAULT '',
+    billed INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
   );
 
@@ -728,6 +730,8 @@ async function migrateSchema(db: AsyncDb) {
   await ensureColumn(db, "cash_movements", "affiliate_name", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, "clinical_notes", "procedure_code", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, "clinical_notes", "surface", "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, "clinical_notes", "billed_date", "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, "clinical_notes", "billed", "INTEGER NOT NULL DEFAULT 0");
   await db.exec(
     "UPDATE patients SET source = 'Web' WHERE source = 'Panel' AND notes = 'Registrado desde turno online';"
   );
