@@ -27,6 +27,7 @@ const PREPAGAS_LINKS = [
   { label: "SANCOR", href: "https://traditum.odontocube.com/usuario/login" },
   { label: "FEDERACION", href: "https://fopc.org.ar/" },
   { label: "OSDE", href: "https://www.osde.com.ar/" },
+  { label: "COZCO", href: "http://www.cozco.com.ar/" },
 ] as const;
 
 const NAV_ITEMS: Array<{
