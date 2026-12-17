@@ -223,8 +223,10 @@ export async function GET(req: NextRequest) {
       "LOWER(COALESCE(c.description, '')) LIKE ?",
       "LOWER(COALESCE(c.category, '')) LIKE ?",
       "LOWER(COALESCE(i.name, '')) LIKE ?",
+      "LOWER(COALESCE(pi.name, '')) LIKE ?",
+      "LOWER(CASE WHEN c.insurance_id IS NULL AND p.insurance_id IS NULL THEN 'particular' ELSE '' END) LIKE ?",
     ];
-    params.push(likeText, likeText, likeText, likeText, likeText);
+    params.push(likeText, likeText, likeText, likeText, likeText, likeText, likeText);
 
     if (digitsOnly) {
       matchClauses.push("CAST(CAST(c.amount AS INTEGER) AS TEXT) LIKE ?");
@@ -240,6 +242,7 @@ export async function GET(req: NextRequest) {
         FROM cash_movements c
         LEFT JOIN patients p ON p.id = c.patient_id
         LEFT JOIN insurances i ON i.id = c.insurance_id
+        LEFT JOIN insurances pi ON pi.id = p.insurance_id
         LEFT JOIN professionals pr ON pr.id = c.professional_id
         ${whereSql}
         ORDER BY c.date DESC, c.id DESC

@@ -43,7 +43,11 @@ export function DailyCashLedgerTab({
   const [savingQuickPatient, setSavingQuickPatient] = useState(false);
   const [movProfId, setMovProfId] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [feedback, setFeedback] = useState<{ text: string; targetDate?: string } | null>(null);
+  const [feedback, setFeedback] = useState<{
+    text: string;
+    targetDate?: string;
+    isError?: boolean;
+  } | null>(null);
 
   // Modal editar movimiento
   const [editingMov, setEditingMov] = useState<CashMovement | null>(null);
@@ -124,22 +128,30 @@ export function DailyCashLedgerTab({
         payment_method: paymentMethod,
         patient_id: resolvedPatientId,
         professional_id: movProfId ? Number(movProfId) : null,
+        check_duplicate: type === "egreso" && Boolean(resolvedPatientId),
       }),
     });
-    if (res.ok) {
-      setDescription("");
-      setAmount("");
-      if (movPatientId === "__new__") {
-        setMovPatientId("");
-      }
-      if (effectiveDate !== activeDay) {
-        setFeedback({
-          text: `Movimiento registrado en la fecha ${formatDateAR(effectiveDate)}.`,
-          targetDate: effectiveDate,
-        });
-      }
-      await onRefresh();
+    if (!res.ok) {
+      const result = await res.json().catch(() => ({}));
+      setFeedback({
+        text: result.error ?? "No se pudo registrar el movimiento.",
+        targetDate: result.duplicateDate,
+        isError: true,
+      });
+      return;
     }
+    setDescription("");
+    setAmount("");
+    if (movPatientId === "__new__") {
+      setMovPatientId("");
+    }
+    if (effectiveDate !== activeDay) {
+      setFeedback({
+        text: `Movimiento registrado en la fecha ${formatDateAR(effectiveDate)}.`,
+        targetDate: effectiveDate,
+      });
+    }
+    await onRefresh();
   }
 
   function openEditMovement(m: CashMovement) {
@@ -302,7 +314,13 @@ export function DailyCashLedgerTab({
         </div>
 
         {feedback && (
-          <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-2.5 text-xs font-semibold text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2">
+          <div
+            className={`rounded-xl border px-4 py-2.5 text-xs font-semibold flex items-center justify-between gap-2 ${
+              feedback.isError
+                ? "border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
+                : "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200"
+            }`}
+          >
             <span>{feedback.text}</span>
             <div className="flex items-center gap-3 shrink-0">
               {feedback.targetDate && (
@@ -320,7 +338,11 @@ export function DailyCashLedgerTab({
               <button
                 type="button"
                 onClick={() => setFeedback(null)}
-                className="text-amber-700 dark:text-amber-300 hover:underline"
+                className={
+                  feedback.isError
+                    ? "text-rose-700 dark:text-rose-300 hover:underline"
+                    : "text-amber-700 dark:text-amber-300 hover:underline"
+                }
               >
                 Cerrar
               </button>

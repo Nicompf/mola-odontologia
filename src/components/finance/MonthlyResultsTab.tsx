@@ -10,7 +10,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Plus,
-  Receipt,
   Search,
   Shield,
   Trash2,
@@ -79,22 +78,6 @@ function useHistoricalMovements(
   };
 }
 
-const EXPENSE_CATEGORIES = [
-  "Alquiler del lugar",
-  "Luz",
-  "Agua",
-  "Gas",
-  "Internet y telefonía",
-  "Expensas / Municipal",
-  "Impuestos y tasas",
-  "Insumos dentales",
-  "Laboratorio protésico",
-  "Mantenimiento y equipos",
-  "Sueldos y recepción",
-  "Marketing y redes",
-  "Otros gastos",
-];
-
 export function MonthlyResultsTab({
   data,
   selectedMonth,
@@ -112,14 +95,6 @@ export function MonthlyResultsTab({
 }) {
   const [viewMode, setViewMode] = useState<"monthly" | "annual">("monthly");
   const [cameFromAnnual, setCameFromAnnual] = useState<string | null>(null);
-  const [expCategory, setExpCategory] = useState(EXPENSE_CATEGORIES[0]);
-  const [expAffiliate, setExpAffiliate] = useState("");
-  const [expDesc, setExpDesc] = useState("");
-  const [expAmount, setExpAmount] = useState("");
-  const [expMethod, setExpMethod] = useState<string>("Transferencia");
-  const [expDate, setExpDate] = useState("");
-  const [savingExp, setSavingExp] = useState(false);
-  const [expMsg, setExpMsg] = useState<{ text: string; targetMonth?: string; isError?: boolean } | null>(null);
   const [expSearch, setExpSearch] = useState("");
 
   const [payingFee, setPayingFee] = useState<ProfessionalFeeRow | null>(null);
@@ -313,56 +288,6 @@ export function MonthlyResultsTab({
       await onRefresh();
     } finally {
       setSavingInsIncome(false);
-    }
-  }
-
-  async function addExpense(e: React.FormEvent) {
-    e.preventDefault();
-    setExpMsg(null);
-    const payDate = expDate || data.today;
-    setSavingExp(true);
-    try {
-      const res = await fetch("/api/cash", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          date: payDate,
-          type: "egreso",
-          category: expCategory,
-          affiliate_name: expAffiliate.trim(),
-          description: expDesc.trim(),
-          amount: Number(expAmount),
-          payment_method: expMethod,
-          check_duplicate: true,
-        }),
-      });
-      const result = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setExpMsg({
-          text: result.error ?? "No se pudo registrar el gasto.",
-          isError: true,
-        });
-        return;
-      }
-
-      setExpAffiliate("");
-      setExpDesc("");
-      setExpAmount("");
-      const payYm = payDate.slice(0, 7);
-      const payYear = payDate.slice(0, 4);
-      const outsideActivePeriod = isAnnual
-        ? payYear !== activeYear
-        : payYm !== (selectedMonth || m.month);
-      if (outsideActivePeriod) {
-        setExpMsg({
-          text: `Gasto guardado el ${formatDateAR(payDate)}.`,
-          targetMonth: payYm,
-        });
-      }
-      setHistoryRefreshKey((k) => k + 1);
-      await onRefresh();
-    } finally {
-      setSavingExp(false);
     }
   }
 
@@ -1371,7 +1296,7 @@ export function MonthlyResultsTab({
                   <input
                     value={insIncomeSearch}
                     onChange={(e) => setInsIncomeSearch(e.target.value)}
-                    placeholder="Buscador histórico por afiliado, obra social o monto (todos los meses y años)..."
+                    placeholder="Buscador histórico de ingresos por afiliado, particular, O.S. o monto (todos los meses y años)..."
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 pl-8 pr-8 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
                   />
                   {insIncomeSearch && (
@@ -1503,139 +1428,7 @@ export function MonthlyResultsTab({
       })()}
 
       {/* Gastos del Período */}
-      <div className="grid lg:grid-cols-12 gap-6 items-start">
-        <form
-          onSubmit={addExpense}
-          className="lg:col-span-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-3"
-        >
-          <div className="flex items-center gap-2">
-            <Receipt className="h-4 w-4 text-rose-600" />
-            <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Registrar Gasto</h3>
-          </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-              Categoría
-            </label>
-            <select
-              value={expCategory}
-              onChange={(e) => setExpCategory(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white dark:bg-slate-900"
-            >
-              {EXPENSE_CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-              Afiliado / Paciente (opcional)
-            </label>
-            <input
-              list="mola-affiliates-list"
-              value={expAffiliate}
-              onChange={(e) => {
-                setExpAffiliate(e.target.value);
-                setExpMsg(null);
-              }}
-              placeholder="Nombre del afiliado..."
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-              Detalle / Consumo <span className="font-normal text-slate-400">(opcional)</span>
-            </label>
-            <input
-              value={expDesc}
-              onChange={(e) => {
-                setExpDesc(e.target.value);
-                setExpMsg(null);
-              }}
-              placeholder="Ej. Corona laboratorio / Alquiler"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Fecha</label>
-              <input
-                type="date"
-                value={expDate || data.today}
-                onChange={(e) => setExpDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Medio</label>
-              <select
-                value={expMethod}
-                onChange={(e) => setExpMethod(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs bg-white dark:bg-slate-900"
-              >
-                {PAYMENT_METHODS.map((pm) => (
-                  <option key={pm} value={pm}>
-                    {pm}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-              Importe ($) *
-            </label>
-            <input
-              type="number"
-              required
-              min={1}
-              value={expAmount}
-              onChange={(e) => {
-                setExpAmount(e.target.value);
-                setExpMsg(null);
-              }}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold"
-            />
-          </div>
-          {expMsg && (
-            <div
-              className={`rounded-lg px-3 py-2 text-[11px] font-semibold flex items-start justify-between gap-2 border ${
-                expMsg.isError
-                  ? "bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300"
-                  : "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300"
-              }`}
-            >
-              <span className="flex items-start gap-1.5">
-                {expMsg.isError && <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />}
-                <span>{expMsg.text}</span>
-              </span>
-              {expMsg.targetMonth && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onMonthChange(expMsg.targetMonth!);
-                    setViewMode("monthly");
-                    setExpMsg(null);
-                  }}
-                  className="underline font-bold shrink-0"
-                >
-                  Ver mes
-                </button>
-              )}
-            </div>
-          )}
-          <button
-            type="submit"
-            disabled={savingExp}
-            className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 py-2.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-          >
-            <Plus className="h-4 w-4" />
-            {savingExp ? "Guardando..." : "Guardar Gasto"}
-          </button>
-        </form>
-
-        <div className="lg:col-span-8 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
+      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
               Gastos y Egresos por Categoría ({periodCode})
@@ -1781,7 +1574,6 @@ export function MonthlyResultsTab({
             </table>
           </div>
         </div>
-      </div>
     </div>
   );
 }
