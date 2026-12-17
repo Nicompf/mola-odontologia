@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
   Eye,
   FileDown,
   FileText,
@@ -22,7 +23,7 @@ import {
 import { Odontogram, parseOdontogramJson } from "@/components/Odontogram";
 import { PanelShell } from "@/components/PanelShell";
 import { StatusBadge } from "@/components/StatusBadge";
-import { formatDateAR, formatMoney, todayISO } from "@/lib/format";
+import { formatDateAR, formatMoney, formatMonthYearES, todayISO } from "@/lib/format";
 import { buildWhatsAppWebUrl } from "@/lib/whatsapp";
 
 interface Patient {
@@ -155,6 +156,31 @@ interface PatientDetail {
   documents?: PatientDocument[];
 }
 
+function groupClinicalNotesByMonth(notes: PatientDetail["clinicalNotes"]) {
+  const groups = new Map<string, PatientDetail["clinicalNotes"]>();
+  for (const cn of notes) {
+    const rawYm = (cn.created_at ?? "").slice(0, 7);
+    const monthKey = /^\d{4}-\d{2}$/.test(rawYm) ? rawYm : "sin-fecha";
+    const bucket = groups.get(monthKey);
+    if (bucket) {
+      bucket.push(cn);
+    } else {
+      groups.set(monthKey, [cn]);
+    }
+  }
+  return Array.from(groups.entries())
+    .sort(([a], [b]) => {
+      if (a === "sin-fecha") return 1;
+      if (b === "sin-fecha") return -1;
+      return b.localeCompare(a);
+    })
+    .map(([monthKey, monthNotes]) => ({
+      monthKey,
+      label: monthKey === "sin-fecha" ? "Sin fecha" : formatMonthYearES(monthKey),
+      notes: monthNotes,
+    }));
+}
+
 interface Insurance {
   id: number;
   name: string;
@@ -201,6 +227,7 @@ export default function PacientesPage() {
   const [editNoteNotes, setEditNoteNotes] = useState("");
   const [savingNoteId, setSavingNoteId] = useState<number | null>(null);
   const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<number | null>(null);
+  const [openClinicalMonths, setOpenClinicalMonths] = useState<Record<string, boolean>>({});
 
   // Carga y visor de Ficha Médica (imágenes / PDF)
   const [uploadTarget, setUploadTarget] = useState<{ id: number; full_name: string } | null>(null);
@@ -275,6 +302,9 @@ export default function PacientesPage() {
   }
 
   async function openPatient(id: number) {
+    if (selectedDetail?.patient.id !== id) {
+      setOpenClinicalMonths({});
+    }
     setEditingNoteId(null);
     setConfirmDeleteNoteId(null);
     setNoteDate(todayISO());
@@ -490,6 +520,8 @@ export default function PacientesPage() {
       }),
     });
     if (res.ok) {
+      const targetYm = (noteDate || todayISO()).slice(0, 7);
+      setOpenClinicalMonths((prev) => ({ ...prev, [targetYm]: true }));
       setProcedureName("");
       setProcedureCode("");
       setTooth("");
@@ -529,6 +561,8 @@ export default function PacientesPage() {
         }),
       });
       if (res.ok) {
+        const targetYm = (editNoteDate || todayISO()).slice(0, 7);
+        setOpenClinicalMonths((prev) => ({ ...prev, [targetYm]: true }));
         setEditingNoteId(null);
         await openPatient(selectedDetail.patient.id);
       }
@@ -1055,11 +1089,47 @@ export default function PacientesPage() {
                   {selectedDetail.clinicalNotes.length === 0 ? (
                     <p className="text-xs text-slate-400">Sin evoluciones registradas aún.</p>
                   ) : (
-                    selectedDetail.clinicalNotes.map((cn) => (
-                      <div
-                        key={cn.id}
-                        className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 p-3 text-xs space-y-2"
-                      >
+                    groupClinicalNotesByMonth(selectedDetail.clinicalNotes).map((group) => {
+                      const isOpen = Boolean(openClinicalMonths[group.monthKey]);
+                      return (
+                        <div
+                          key={group.monthKey}
+                          className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenClinicalMonths((prev) => ({
+                                ...prev,
+                                [group.monthKey]: !prev[group.monthKey],
+                              }))
+                            }
+                            aria-expanded={isOpen}
+                            className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors"
+                          >
+                            <div className="flex items-center gap-2">
+                              <ChevronDown
+                                className={`h-4 w-4 text-slate-400 transition-transform ${
+                                  isOpen ? "rotate-180" : ""
+                                }`}
+                              />
+                              <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                                {group.label}
+                              </span>
+                            </div>
+                            <span className="rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800/60 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 dark:text-blue-300">
+                              {group.notes.length}{" "}
+                              {group.notes.length === 1 ? "registro" : "registros"}
+                            </span>
+                          </button>
+
+                          {isOpen && (
+                            <div className="p-2.5 space-y-2 border-t border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/30">
+                              {group.notes.map((cn) => (
+                                <div
+                                  key={cn.id}
+                                  className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 p-3 text-xs space-y-2"
+                                >
                         {editingNoteId === cn.id ? (
                           <div className="space-y-2">
                             <div className="grid sm:grid-cols-12 gap-2">
@@ -1223,8 +1293,13 @@ export default function PacientesPage() {
                             )}
                           </>
                         )}
-                      </div>
-                    ))
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
                   )}
                 </div>
               </div>
