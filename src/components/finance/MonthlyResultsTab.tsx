@@ -1111,11 +1111,12 @@ export function MonthlyResultsTab({
           insIncomeChoice || (data.insurances[0]?.id ? String(data.insurances[0].id) : "__custom__");
         const isCustomIns = effectiveInsChoice === "__custom__";
         return (
-          <div className="grid lg:grid-cols-12 gap-6 items-start">
+          <div className="grid lg:grid-cols-12 gap-6 items-stretch">
             <form
               onSubmit={addInsuranceIncome}
-              className="lg:col-span-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-3"
+              className="lg:col-span-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between gap-4"
             >
+              <div className="space-y-3">
               <div className="flex items-center gap-2">
                 <Shield className="h-4 w-4 text-emerald-600" />
                 <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
@@ -1253,6 +1254,7 @@ export function MonthlyResultsTab({
                   )}
                 </div>
               )}
+              </div>
               <button
                 type="submit"
                 disabled={savingInsIncome}
@@ -1263,7 +1265,8 @@ export function MonthlyResultsTab({
               </button>
             </form>
 
-            <div className="lg:col-span-8 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
+            <div className="lg:col-span-8 flex flex-col gap-6">
+              <div className="flex-1 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
                   Ingresos de Obras Sociales ({periodCode})
@@ -1422,158 +1425,159 @@ export function MonthlyResultsTab({
                   </tbody>
                 </table>
               </div>
+              </div>
+
+              {/* Gastos del Período */}
+              <div className="flex-1 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
+                    Gastos y Egresos por Categoría ({periodCode})
+                  </h3>
+                </div>
+                {summary.expensesByCategory.length === 0 ? (
+                  <p className="text-xs text-slate-400">
+                    Sin egresos registrados en {isAnnual ? `el año ${activeYear}` : "este mes"}.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {summary.expensesByCategory.map((cat) => (
+                      <span
+                        key={cat.category}
+                        className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-100 px-3 py-1.5 text-xs font-semibold text-rose-800 dark:text-rose-200"
+                      >
+                        {cat.category || "Sin categoría"}: {formatMoney(cat.total)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <div className="relative">
+                    <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      value={expSearch}
+                      onChange={(e) => setExpSearch(e.target.value)}
+                      placeholder="Buscador histórico de egresos por afiliado, detalle o monto (todos los meses y años)..."
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 pl-8 pr-8 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
+                    />
+                    {expSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setExpSearch("")}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                        title="Limpiar búsqueda"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  {expenseHistory.active && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60 px-3 py-1.5 text-[11px] font-semibold text-blue-800 dark:text-blue-200">
+                      <span>
+                        {expenseHistory.loading
+                          ? "Buscando en todos los meses y años..."
+                          : `Búsqueda histórica (todos los meses y años): ${(expenseHistory.results ?? []).length} resultado(s)`}
+                      </span>
+                      {!expenseHistory.loading && expenseHistory.results && (
+                        <span>
+                          Total: {formatMoney(expenseHistory.results.reduce((s, r) => s + Number(r.amount || 0), 0))}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="overflow-x-auto border-t border-slate-100 dark:border-slate-800 pt-3">
+                  <table className="w-full text-left text-xs">
+                    <thead className="text-slate-500 dark:text-slate-400 uppercase">
+                      <tr>
+                        <th className="py-2">Fecha</th>
+                        <th className="py-2">Categoría / Afiliado / Detalle</th>
+                        <th className="py-2">Medio</th>
+                        <th className="py-2 text-right">Importe</th>
+                        <th className="py-2 text-right" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {(() => {
+                        if (expenseHistory.active && expenseHistory.loading) {
+                          return (
+                            <tr>
+                              <td colSpan={5} className="py-4 text-center text-slate-400">
+                                Buscando historial completo...
+                              </td>
+                            </tr>
+                          );
+                        }
+                        const listToShow = expenseHistory.active
+                          ? (expenseHistory.results ?? [])
+                          : summary.expenses;
+                        if (listToShow.length === 0) {
+                          return (
+                            <tr>
+                              <td colSpan={5} className="py-4 text-center text-slate-400">
+                                {expenseHistory.active
+                                  ? "No se encontraron gastos con ese afiliado o monto en ningún mes."
+                                  : `Sin egresos registrados en ${isAnnual ? `el año ${activeYear}` : "este mes"}.`}
+                              </td>
+                            </tr>
+                          );
+                        }
+                        return listToShow.map((ex) => {
+                          const affLabel = ex.affiliate_name?.trim() || ex.patient_name?.trim() || "";
+                          return (
+                          <tr key={ex.id}>
+                            <td className="py-2.5 text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                              <div>{formatDateAR(ex.date)}</div>
+                              {expenseHistory.active && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onMonthChange(ex.date.slice(0, 7));
+                                    setViewMode("monthly");
+                                  }}
+                                  className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                                >
+                                  {formatMonthYearES(ex.date)}
+                                </button>
+                              )}
+                            </td>
+                            <td className="py-2.5">
+                              <p className="font-semibold text-slate-800 dark:text-slate-200">
+                                {ex.description || affLabel || ex.category || "Egreso"}
+                              </p>
+                              <p className="text-[11px] text-slate-400">
+                                {[ex.category || "Sin categoría", affLabel ? `Afiliado: ${affLabel}` : null]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </p>
+                            </td>
+                            <td className="py-2.5 text-slate-600 dark:text-slate-300">{ex.payment_method}</td>
+                            <td className="py-2.5 text-right font-bold text-rose-700 dark:text-rose-300 whitespace-nowrap">
+                              -{formatMoney(ex.amount)}
+                            </td>
+                            <td className="py-2.5 text-right pl-2">
+                              <button
+                                type="button"
+                                onClick={() => void deleteMovement(ex.id)}
+                                title="Eliminar movimiento"
+                                className="p-1 text-slate-400 hover:text-rose-600"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                          );
+                        });
+                      })()}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           </div>
         );
       })()}
-
-      {/* Gastos del Período */}
-      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
-              Gastos y Egresos por Categoría ({periodCode})
-            </h3>
-          </div>
-          {summary.expensesByCategory.length === 0 ? (
-            <p className="text-xs text-slate-400">
-              Sin egresos registrados en {isAnnual ? `el año ${activeYear}` : "este mes"}.
-            </p>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {summary.expensesByCategory.map((cat) => (
-                <span
-                  key={cat.category}
-                  className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-100 px-3 py-1.5 text-xs font-semibold text-rose-800 dark:text-rose-200"
-                >
-                  {cat.category || "Sin categoría"}: {formatMoney(cat.total)}
-                </span>
-              ))}
-            </div>
-          )}
-
-          <div className="space-y-2">
-            <div className="relative">
-              <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                value={expSearch}
-                onChange={(e) => setExpSearch(e.target.value)}
-                placeholder="Buscador histórico por afiliado, detalle o monto (todos los meses y años)..."
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 pl-8 pr-8 py-2 text-xs focus:border-blue-600 focus:outline-none"
-              />
-              {expSearch && (
-                <button
-                  type="button"
-                  onClick={() => setExpSearch("")}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                  title="Limpiar búsqueda"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-            {expenseHistory.active && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60 px-3 py-1.5 text-[11px] font-semibold text-blue-800 dark:text-blue-200">
-                <span>
-                  {expenseHistory.loading
-                    ? "Buscando en todos los meses y años..."
-                    : `Búsqueda histórica (todos los meses y años): ${(expenseHistory.results ?? []).length} resultado(s)`}
-                </span>
-                {!expenseHistory.loading && expenseHistory.results && (
-                  <span>
-                    Total: {formatMoney(expenseHistory.results.reduce((s, r) => s + Number(r.amount || 0), 0))}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div className="overflow-x-auto border-t border-slate-100 dark:border-slate-800 pt-3">
-            <table className="w-full text-left text-xs">
-              <thead className="text-slate-500 dark:text-slate-400 uppercase">
-                <tr>
-                  <th className="py-2">Fecha</th>
-                  <th className="py-2">Categoría / Afiliado / Detalle</th>
-                  <th className="py-2">Medio</th>
-                  <th className="py-2 text-right">Importe</th>
-                  <th className="py-2 text-right" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {(() => {
-                  if (expenseHistory.active && expenseHistory.loading) {
-                    return (
-                      <tr>
-                        <td colSpan={5} className="py-4 text-center text-slate-400">
-                          Buscando historial completo...
-                        </td>
-                      </tr>
-                    );
-                  }
-                  const listToShow = expenseHistory.active
-                    ? (expenseHistory.results ?? [])
-                    : summary.expenses;
-                  if (listToShow.length === 0) {
-                    return (
-                      <tr>
-                        <td colSpan={5} className="py-4 text-center text-slate-400">
-                          {expenseHistory.active
-                            ? "No se encontraron gastos con ese afiliado o monto en ningún mes."
-                            : `Sin egresos registrados en ${isAnnual ? `el año ${activeYear}` : "este mes"}.`}
-                        </td>
-                      </tr>
-                    );
-                  }
-                  return listToShow.map((ex) => {
-                    const affLabel = ex.affiliate_name?.trim() || ex.patient_name?.trim() || "";
-                    return (
-                    <tr key={ex.id}>
-                      <td className="py-2.5 text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                        <div>{formatDateAR(ex.date)}</div>
-                        {expenseHistory.active && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onMonthChange(ex.date.slice(0, 7));
-                              setViewMode("monthly");
-                            }}
-                            className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-                          >
-                            {formatMonthYearES(ex.date)}
-                          </button>
-                        )}
-                      </td>
-                      <td className="py-2.5">
-                        <p className="font-semibold text-slate-800 dark:text-slate-200">
-                          {ex.description || affLabel || ex.category || "Egreso"}
-                        </p>
-                        <p className="text-[11px] text-slate-400">
-                          {[ex.category || "Sin categoría", affLabel ? `Afiliado: ${affLabel}` : null]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </p>
-                      </td>
-                      <td className="py-2.5 text-slate-600 dark:text-slate-300">{ex.payment_method}</td>
-                      <td className="py-2.5 text-right font-bold text-rose-700 dark:text-rose-300 whitespace-nowrap">
-                        -{formatMoney(ex.amount)}
-                      </td>
-                      <td className="py-2.5 text-right pl-2">
-                        <button
-                          type="button"
-                          onClick={() => void deleteMovement(ex.id)}
-                          title="Eliminar movimiento"
-                          className="p-1 text-slate-400 hover:text-rose-600"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                    );
-                  });
-                })()}
-              </tbody>
-            </table>
-          </div>
-        </div>
     </div>
   );
 }
