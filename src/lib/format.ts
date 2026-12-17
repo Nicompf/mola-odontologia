@@ -25,6 +25,31 @@ export function formatMoney(amount: number | null | undefined): string {
   }).format(value);
 }
 
+const MONTHS_ES = [
+  "Enero",
+  "Febrero",
+  "Marzo",
+  "Abril",
+  "Mayo",
+  "Junio",
+  "Julio",
+  "Agosto",
+  "Septiembre",
+  "Octubre",
+  "Noviembre",
+  "Diciembre",
+];
+
+export function formatMonthYearES(isoDate: string): string {
+  const ym = (isoDate || "").slice(0, 7);
+  const [y, m] = ym.split("-");
+  const idx = Number(m) - 1;
+  if (idx >= 0 && idx < 12 && y) {
+    return `${MONTHS_ES[idx]} ${y}`;
+  }
+  return ym || isoDate;
+}
+
 export function formatDateAR(isoDate: string | null | undefined): string {
   if (!isoDate) return "-";
   const clean = isoDate.slice(0, 10);

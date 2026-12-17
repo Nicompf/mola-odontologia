@@ -203,6 +203,55 @@ export async function GET(req: NextRequest) {
   const month = req.nextUrl.searchParams.get("month")?.trim() || today.slice(0, 7);
   const year = req.nextUrl.searchParams.get("year")?.trim() || month.slice(0, 4);
   const patientIdParam = req.nextUrl.searchParams.get("patient_id")?.trim();
+  const historyQ = req.nextUrl.searchParams.get("history_q")?.trim();
+  const historyType = req.nextUrl.searchParams.get("history_type")?.trim();
+
+  if (historyQ) {
+    const likeText = `%${historyQ.toLowerCase()}%`;
+    const digitsOnly = historyQ.replace(/[^\d]/g, "");
+    const conditions: string[] = [];
+    const params: (string | number)[] = [];
+
+    if (historyType === "ingreso" || historyType === "egreso") {
+      conditions.push("c.type = ?");
+      params.push(historyType);
+    }
+
+    const matchClauses = [
+      "LOWER(COALESCE(c.affiliate_name, '')) LIKE ?",
+      "LOWER(COALESCE(p.full_name, '')) LIKE ?",
+      "LOWER(COALESCE(c.description, '')) LIKE ?",
+      "LOWER(COALESCE(c.category, '')) LIKE ?",
+      "LOWER(COALESCE(i.name, '')) LIKE ?",
+    ];
+    params.push(likeText, likeText, likeText, likeText, likeText);
+
+    if (digitsOnly) {
+      matchClauses.push("CAST(CAST(c.amount AS INTEGER) AS TEXT) LIKE ?");
+      params.push(`%${digitsOnly}%`);
+    }
+
+    conditions.push(`(${matchClauses.join(" OR ")})`);
+    const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+    const results = await db
+      .prepare(`
+        SELECT c.*, p.full_name as patient_name, i.name as insurance_name, pr.name as professional_name
+        FROM cash_movements c
+        LEFT JOIN patients p ON p.id = c.patient_id
+        LEFT JOIN insurances i ON i.id = c.insurance_id
+        LEFT JOIN professionals pr ON pr.id = c.professional_id
+        ${whereSql}
+        ORDER BY c.date DESC, c.id DESC
+        LIMIT 200
+      `)
+      .all(...params);
+
+    return Response.json(
+      { results },
+      { headers: { "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0" } }
+    );
+  }
 
   // 1. Caja Diaria
   const dailyMovements = await db
