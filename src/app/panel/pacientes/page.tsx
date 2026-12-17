@@ -1179,7 +1179,11 @@ export default function PacientesPage() {
                               {group.notes.map((cn) => (
                                 <div
                                   key={cn.id}
-                                  className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 p-3 text-xs space-y-2"
+                                  className={`rounded-xl border p-3 text-xs space-y-2 transition-colors ${
+                                    cn.billed
+                                      ? "border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/55"
+                                      : "border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70"
+                                  }`}
                                 >
                         {editingNoteId === cn.id ? (
                           <div className="space-y-2">
@@ -1342,9 +1346,15 @@ export default function PacientesPage() {
                                 {cn.notes}
                               </p>
                             )}
-                            <div className="pt-1.5 border-t border-slate-200/70 dark:border-slate-700/70 flex flex-wrap items-center justify-end gap-2">
+                            <div
+                              className={`pt-1.5 border-t flex flex-wrap items-center justify-end gap-2 ${
+                                cn.billed
+                                  ? "border-emerald-200/80 dark:border-emerald-800/70"
+                                  : "border-slate-200/70 dark:border-slate-700/70"
+                              }`}
+                            >
                               <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                                Mes facturado
+                                Facturado
                               </span>
                               <input
                                 type="date"
@@ -1354,7 +1364,7 @@ export default function PacientesPage() {
                                     billed_date: e.target.value,
                                   })
                                 }
-                                aria-label="Mes facturado"
+                                aria-label="Facturado"
                                 className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] text-slate-800 dark:text-slate-100"
                               />
                               <button
