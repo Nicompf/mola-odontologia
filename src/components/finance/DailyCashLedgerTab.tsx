@@ -8,6 +8,7 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  Search,
   Trash2,
   Wallet,
   X,
@@ -37,6 +38,7 @@ export function DailyCashLedgerTab({
   const [amount, setAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<string>("Efectivo");
   const [movPatientId, setMovPatientId] = useState("");
+  const [patientQuery, setPatientQuery] = useState("");
   const [newPatDate, setNewPatDate] = useState("");
   const [newPatFirstName, setNewPatFirstName] = useState("");
   const [newPatLastName, setNewPatLastName] = useState("");
@@ -111,7 +113,9 @@ export function DailyCashLedgerTab({
     const effectiveDate = movDate || activeDay;
 
     let resolvedPatientId: number | null =
-      movPatientId && movPatientId !== "__new__" ? Number(movPatientId) : null;
+      movPatientId && movPatientId !== "__new__" && movPatientId !== "__search__"
+        ? Number(movPatientId)
+        : null;
     if (movPatientId === "__new__") {
       resolvedPatientId = await createQuickPatient(effectiveDate);
     }
@@ -142,9 +146,10 @@ export function DailyCashLedgerTab({
     }
     setDescription("");
     setAmount("");
-    if (movPatientId === "__new__") {
+    if (movPatientId === "__new__" || movPatientId === "__search__") {
       setMovPatientId("");
     }
+    setPatientQuery("");
     if (effectiveDate !== activeDay) {
       setFeedback({
         text: `Movimiento registrado en la fecha ${formatDateAR(effectiveDate)}.`,
@@ -434,24 +439,37 @@ export function DailyCashLedgerTab({
                 <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
                   Paciente (opcional)
                 </label>
-                <select
-                  value={movPatientId}
-                  onChange={(e) => {
-                    setMovPatientId(e.target.value);
-                    if (e.target.value === "__new__") {
-                      setNewPatDate(movDate || selectedDate || data.today);
-                    }
-                  }}
-                  className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs bg-white dark:bg-slate-900"
-                >
-                  <option value="">-- Ninguno --</option>
-                  <option value="__new__">+ Nuevo...</option>
-                  {data.patients.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.full_name}
-                    </option>
-                  ))}
-                </select>
+                {(() => {
+                  const selectedPatient =
+                    movPatientId && movPatientId !== "__new__" && movPatientId !== "__search__"
+                      ? data.patients.find((p) => String(p.id) === String(movPatientId))
+                      : undefined;
+                  return (
+                    <select
+                      value={movPatientId}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setMovPatientId(val);
+                        if (val === "__new__") {
+                          setNewPatDate(movDate || selectedDate || data.today);
+                          setPatientQuery("");
+                        } else if (val === "__search__") {
+                          setPatientQuery("");
+                        }
+                      }}
+                      className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs bg-white dark:bg-slate-900"
+                    >
+                      <option value="">-- Ninguno --</option>
+                      <option value="__new__">+ Nuevo...</option>
+                      <option value="__search__">Buscar paciente...</option>
+                      {selectedPatient && (
+                        <option value={selectedPatient.id}>
+                          {selectedPatient.full_name}
+                        </option>
+                      )}
+                    </select>
+                  );
+                })()}
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
@@ -471,6 +489,79 @@ export function DailyCashLedgerTab({
                 </select>
               </div>
             </div>
+
+            {movPatientId === "__search__" && (() => {
+              const q = patientQuery.trim().toLowerCase();
+              const matches = q
+                ? data.patients
+                    .filter(
+                      (p) =>
+                        p.full_name.toLowerCase().includes(q) ||
+                        (p.dni ?? "").toLowerCase().includes(q) ||
+                        (p.phone ?? "").toLowerCase().includes(q)
+                    )
+                    .slice(0, 8)
+                : [];
+              return (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                      Buscar paciente
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMovPatientId("");
+                        setPatientQuery("");
+                      }}
+                      className="text-[11px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      autoFocus
+                      value={patientQuery}
+                      onChange={(e) => setPatientQuery(e.target.value)}
+                      placeholder="Escribí nombre, DNI o teléfono..."
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-3 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                  {q && (
+                    <div className="max-h-40 overflow-y-auto divide-y divide-slate-200/70 dark:divide-slate-700/70 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+                      {matches.length === 0 ? (
+                        <p className="px-2.5 py-2 text-[11px] text-slate-400">
+                          No se encontró ningún paciente.
+                        </p>
+                      ) : (
+                        matches.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => {
+                              setMovPatientId(String(p.id));
+                              setPatientQuery("");
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 text-xs hover:bg-blue-50 dark:hover:bg-blue-950/60 transition-colors flex items-center justify-between gap-2"
+                          >
+                            <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                              {p.full_name}
+                            </span>
+                            {p.dni && (
+                              <span className="text-[10px] text-slate-400 shrink-0">
+                                DNI {p.dni}
+                              </span>
+                            )}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {movPatientId === "__new__" && (
               <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 p-3 space-y-2">
