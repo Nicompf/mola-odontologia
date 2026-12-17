@@ -185,6 +185,7 @@ const SCHEMA_TABLES_SQL = `
     insurance_id INTEGER REFERENCES insurances(id) ON DELETE SET NULL,
     professional_id INTEGER REFERENCES professionals(id) ON DELETE SET NULL,
     fixed_expense_id INTEGER REFERENCES fixed_expenses(id) ON DELETE SET NULL,
+    affiliate_name TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
   );
 
@@ -724,6 +725,7 @@ async function migrateSchema(db: AsyncDb) {
   await ensureColumn(db, "patients", "source", "TEXT NOT NULL DEFAULT 'Panel'");
   await ensureColumn(db, "patients", "insurance_plan", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, "patients", "odontogram_json", "TEXT NOT NULL DEFAULT '{}'");
+  await ensureColumn(db, "cash_movements", "affiliate_name", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, "clinical_notes", "procedure_code", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, "clinical_notes", "surface", "TEXT NOT NULL DEFAULT ''");
   await db.exec(

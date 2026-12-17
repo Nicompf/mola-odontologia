@@ -1,5 +1,10 @@
 import { connection, NextRequest } from "next/server";
 import { requireApiAuth } from "@/lib/auth-server";
+import {
+  buildDuplicateErrorMessage,
+  findDuplicateConsumption,
+  resolveAffiliateAndPatient,
+} from "@/lib/cash-duplicate";
 import { AsyncDb, getDb } from "@/lib/db";
 import { todayISO } from "@/lib/format";
 
@@ -60,8 +65,9 @@ async function computePeriodSummary(
 
   const expenses = await db
     .prepare(`
-      SELECT c.*, pr.name as professional_name
+      SELECT c.*, p.full_name as patient_name, pr.name as professional_name
       FROM cash_movements c
+      LEFT JOIN patients p ON p.id = c.patient_id
       LEFT JOIN professionals pr ON pr.id = c.professional_id
       WHERE c.date LIKE ? AND c.type = 'egreso'
       ORDER BY c.date DESC, c.id DESC
@@ -786,12 +792,36 @@ export async function POST(req: NextRequest) {
     }
 
     const fullDesc = detail ? `${insurerName} - ${detail}` : insurerName;
+    const { affiliateName, patientId } = await resolveAffiliateAndPatient(
+      db,
+      body.affiliate_name,
+      body.patient_id
+    );
+
+    const dup = await findDuplicateConsumption(db, {
+      type: "ingreso",
+      amount,
+      affiliateName,
+      description: fullDesc,
+      category: "Liquidación Obra Social",
+    });
+    if (dup) {
+      return Response.json(
+        {
+          error: buildDuplicateErrorMessage(dup),
+          duplicateMonth: dup.monthLabel,
+          duplicateDate: dup.date,
+        },
+        { status: 409 }
+      );
+    }
+
     const res = await db
       .prepare(`
-        INSERT INTO cash_movements (date, type, category, description, amount, payment_method, insurance_id)
-        VALUES (?, 'ingreso', 'Liquidación Obra Social', ?, ?, ?, ?)
+        INSERT INTO cash_movements (date, type, category, description, amount, payment_method, insurance_id, patient_id, affiliate_name)
+        VALUES (?, 'ingreso', 'Liquidación Obra Social', ?, ?, ?, ?, ?, ?)
       `)
-      .run(payDate, fullDesc, amount, method, resolvedInsuranceId);
+      .run(payDate, fullDesc, amount, method, resolvedInsuranceId, patientId, affiliateName);
 
     return Response.json({ id: Number(res.lastInsertRowid) }, { status: 201 });
   }

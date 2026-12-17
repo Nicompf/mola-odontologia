@@ -1,5 +1,10 @@
 import { connection, NextRequest } from "next/server";
 import { getAuthenticatedAdmin, requireApiAuth } from "@/lib/auth-server";
+import {
+  buildDuplicateErrorMessage,
+  findDuplicateConsumption,
+  resolveAffiliateAndPatient,
+} from "@/lib/cash-duplicate";
 import { getDb } from "@/lib/db";
 import { todayISO } from "@/lib/format";
 import { getClientIp, logAudit } from "@/lib/security";
@@ -75,11 +80,37 @@ export async function POST(req: NextRequest) {
   }
 
   const db = await getDb();
+  const { affiliateName, patientId } = await resolveAffiliateAndPatient(
+    db,
+    body.affiliate_name,
+    body.patient_id
+  );
+
+  if (body.check_duplicate) {
+    const dup = await findDuplicateConsumption(db, {
+      type,
+      amount,
+      affiliateName,
+      description,
+      category,
+    });
+    if (dup) {
+      return Response.json(
+        {
+          error: buildDuplicateErrorMessage(dup),
+          duplicateMonth: dup.monthLabel,
+          duplicateDate: dup.date,
+        },
+        { status: 409 }
+      );
+    }
+  }
+
   const res = await db
     .prepare(`
       INSERT INTO cash_movements (
-        date, type, category, description, amount, payment_method, patient_id, budget_id, insurance_id, professional_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        date, type, category, description, amount, payment_method, patient_id, budget_id, insurance_id, professional_id, affiliate_name
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `)
     .run(
       String(body.date ?? todayISO()),
@@ -88,10 +119,11 @@ export async function POST(req: NextRequest) {
       description,
       amount,
       paymentMethod,
-      body.patient_id ? Number(body.patient_id) : null,
+      patientId,
       body.budget_id ? Number(body.budget_id) : null,
       body.insurance_id ? Number(body.insurance_id) : null,
-      body.professional_id ? Number(body.professional_id) : null
+      body.professional_id ? Number(body.professional_id) : null,
+      affiliateName
     );
 
   const movement = await db
