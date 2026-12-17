@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Eraser } from "lucide-react";
+import { AlertTriangle, Check, Eraser } from "lucide-react";
 
 export type OdontogramStatus = "realizado" | "a_realizar" | "realizado_a_realizar";
 export type ToothSurfaceKey = "top" | "left" | "center" | "right" | "bottom";
@@ -472,11 +472,54 @@ export function Odontogram({
         </div>
 
         <div className="ml-auto flex items-center gap-2">
-          {confirmClear ? (
-            <div className="flex items-center gap-1.5 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-2.5 py-1">
-              <span className="text-[11px] font-medium text-rose-700 dark:text-rose-300">
-                ¿Borrar todo el odontograma?
-              </span>
+          <button
+            type="button"
+            onClick={() => setConfirmClear(true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Al limpiar se borrará todo lo cargado en el odontograma"
+          >
+            <Eraser className="h-3.5 w-3.5" />
+            Limpiar
+          </button>
+        </div>
+      </div>
+
+      {confirmClear && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setConfirmClear(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="odontogram-clear-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-5 shadow-xl space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <div className="h-9 w-9 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/60 flex items-center justify-center shrink-0">
+                <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+              </div>
+              <div className="space-y-1">
+                <h4
+                  id="odontogram-clear-title"
+                  className="text-sm font-bold text-slate-900 dark:text-slate-100"
+                >
+                  ¿Limpiar odontograma completo?
+                </h4>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Se borrarán todas las piezas marcadas y las observaciones cargadas en este odontograma.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmClear(false)}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                Cancelar
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -484,31 +527,14 @@ export function Odontogram({
                   setObservations("");
                   void persistOdontogram({}, "");
                 }}
-                className="rounded-md bg-rose-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-rose-700"
+                className="rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
               >
                 Sí, limpiar
               </button>
-              <button
-                type="button"
-                onClick={() => setConfirmClear(false)}
-                className="rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300"
-              >
-                No
-              </button>
             </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmClear(true)}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              title="Al limpiar se borrará todo lo cargado en el odontograma"
-            >
-              <Eraser className="h-3.5 w-3.5" />
-              Limpiar
-            </button>
-          )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Grilla de dientes (Permanentes arriba + Temporarios abajo) */}
       <div className="overflow-x-auto pb-1">
