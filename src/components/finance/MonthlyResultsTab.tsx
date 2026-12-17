@@ -109,9 +109,11 @@ export function MonthlyResultsTab({
   const [fixedDueDay, setFixedDueDay] = useState("10");
 
   const [editedAmounts, setEditedAmounts] = useState<Record<number, string>>({});
+  const [fixedPayMonths, setFixedPayMonths] = useState<Record<number, string>>({});
   const [editedFeePercents, setEditedFeePercents] = useState<Record<number, string>>({});
   const [payingFixedId, setPayingFixedId] = useState<number | null>(null);
   const [fixedError, setFixedError] = useState("");
+  const [fixedNotice, setFixedNotice] = useState<{ text: string; targetMonth?: string } | null>(null);
 
   // Pagos / ingresos de Obras Sociales
   const [insIncomeChoice, setInsIncomeChoice] = useState("");
@@ -196,6 +198,7 @@ export function MonthlyResultsTab({
 
   async function payFixedOneClick(fe: FixedExpenseRow) {
     setFixedError("");
+    setFixedNotice(null);
     const rawDraft = editedAmounts[fe.id];
     const amountToPay = rawDraft !== undefined ? Number(rawDraft) : fe.default_amount;
     if (!Number.isFinite(amountToPay) || amountToPay <= 0) {
@@ -204,12 +207,13 @@ export function MonthlyResultsTab({
     }
 
     const activeMonth = selectedMonth || data.today.slice(0, 7);
+    const targetMonth = fixedPayMonths[fe.id] || activeMonth;
     let payDate = data.today;
-    if (activeMonth !== data.today.slice(0, 7)) {
-      const [yStr, mStr] = activeMonth.split("-");
+    if (targetMonth !== data.today.slice(0, 7)) {
+      const [yStr, mStr] = targetMonth.split("-");
       const maxDay = new Date(Number(yStr), Number(mStr), 0).getDate();
       const clampedDay = Math.min(fe.due_day, maxDay);
-      payDate = `${activeMonth}-${String(clampedDay).padStart(2, "0")}`;
+      payDate = `${targetMonth}-${String(clampedDay).padStart(2, "0")}`;
     }
 
     setPayingFixedId(fe.id);
@@ -223,7 +227,7 @@ export function MonthlyResultsTab({
           amount: amountToPay,
           date: payDate,
           payment_method: "Transferencia",
-          update_default: true,
+          update_default: targetMonth === activeMonth,
         }),
       });
       if (res.ok) {
@@ -232,6 +236,13 @@ export function MonthlyResultsTab({
           delete copy[fe.id];
           return copy;
         });
+        if (targetMonth !== activeMonth) {
+          setFixedNotice({
+            text: `Pago de "${fe.name}" registrado en ${formatMonthYearES(payDate)}.`,
+            targetMonth,
+          });
+        }
+        setHistoryRefreshKey((k) => k + 1);
         await onRefresh();
       }
     } finally {
@@ -994,6 +1005,18 @@ export function MonthlyResultsTab({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="month"
+              value={m.month}
+              aria-label="Cambiar mes de gastos fijos"
+              onChange={(e) => {
+                if (e.target.value) {
+                  setFixedNotice(null);
+                  onMonthChange(e.target.value);
+                }
+              }}
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200"
+            />
             <span className="rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
               Abonado en el mes: {formatMoney(m.gastosFijos)}
             </span>
@@ -1074,6 +1097,7 @@ export function MonthlyResultsTab({
                 <th className="px-4 py-2.5 font-semibold">Gasto fijo</th>
                 <th className="px-4 py-2.5 font-semibold">Vencimiento</th>
                 <th className="px-4 py-2.5 font-semibold text-right">Monto habitual</th>
+                <th className="px-4 py-2.5 font-semibold">Mes a pagar</th>
                 <th className="px-4 py-2.5 font-semibold text-right">Estado en {m.month}</th>
                 <th className="px-4 py-2.5 text-right">Acciones</th>
               </tr>
@@ -1081,6 +1105,8 @@ export function MonthlyResultsTab({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {m.fixedExpenses.map((fe) => {
                 const paid = fe.paid_this_month > 0;
+                const rowPayMonth = fixedPayMonths[fe.id] || m.month;
+                const isOtherMonth = rowPayMonth !== m.month;
                 const currentValue =
                   editedAmounts[fe.id] !== undefined
                     ? editedAmounts[fe.id]
@@ -1116,6 +1142,22 @@ export function MonthlyResultsTab({
                         />
                       </div>
                     </td>
+                    <td className="px-4 py-3">
+                      <input
+                        type="month"
+                        value={rowPayMonth}
+                        aria-label={`Mes a pagar de ${fe.name}`}
+                        onChange={(e) => {
+                          setFixedError("");
+                          setFixedNotice(null);
+                          setFixedPayMonths((prev) => ({
+                            ...prev,
+                            [fe.id]: e.target.value || m.month,
+                          }));
+                        }}
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-800 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
+                      />
+                    </td>
                     <td className="px-4 py-3 text-right">
                       {paid ? (
                         <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/60 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
@@ -1129,7 +1171,7 @@ export function MonthlyResultsTab({
                       )}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {paid ? (
+                      {paid && !isOtherMonth ? (
                         <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-600/15 dark:bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           Pagado
@@ -1151,6 +1193,24 @@ export function MonthlyResultsTab({
             </tbody>
           </table>
         </div>
+
+        {fixedNotice && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-3 py-2 rounded-lg">
+            <span>{fixedNotice.text}</span>
+            {fixedNotice.targetMonth && (
+              <button
+                type="button"
+                onClick={() => {
+                  onMonthChange(fixedNotice.targetMonth!);
+                  setFixedNotice(null);
+                }}
+                className="underline font-bold"
+              >
+                Ver mes
+              </button>
+            )}
+          </div>
+        )}
 
         {fixedError && (
           <p className="text-xs font-medium text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 rounded-lg">
