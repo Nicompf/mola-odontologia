@@ -2,10 +2,14 @@
 
 import { useEffect, useState } from "react";
 import {
+  Check,
+  CheckCircle2,
+  Copy,
   DollarSign,
   FileDown,
   MessageCircle,
   Pencil,
+  PenTool,
   Plus,
   Printer,
   RotateCcw,
@@ -104,6 +108,7 @@ export default function PresupuestosPage() {
   const [revertBudget, setRevertBudget] = useState<Budget | null>(null);
   const [revertingKey, setRevertingKey] = useState<number | "all" | null>(null);
   const [printBudget, setPrintBudget] = useState<Budget | null>(null);
+  const [copiedSignId, setCopiedSignId] = useState<number | null>(null);
   const [search, setSearch] = useState("");
 
   // Nuevo presupuesto
@@ -379,11 +384,17 @@ export default function PresupuestosPage() {
       );
     }
 
+    const signUrl = await ensureAndGetSignUrl(b);
+    const signSuffix =
+      !b.signed_at && signUrl
+        ? `\n\nPara revisarlo y *firmarlo desde tu celular* ingresá acá:\n${signUrl}`
+        : "";
+
     const msg = `Hola ${b.patient_name}! Te compartimos tu presupuesto de *${clinicInfo.clinic_name}*:\n\n*${b.title}*\n\n${lines}\n\n${
       b.discount_amount > 0 ? `Cobertura / Descuento: -${formatMoney(b.discount_amount)}\n` : ""
     }*TOTAL PRESUPUESTO: ${formatMoney(b.total_amount)}*${
       paymentLines.length > 0 ? `\n\n*Formas de pago:*\n${paymentLines.join("\n")}` : ""
-    }${b.notes ? `\n\nNotas: ${b.notes}` : ""}\n\nTe adjuntamos también el detalle completo en PDF. Cualquier consulta escribinos por acá.`;
+    }${b.notes ? `\n\nNotas: ${b.notes}` : ""}${signSuffix}\n\nTe adjuntamos también el detalle completo en PDF. Cualquier consulta escribinos por acá.`;
 
     await fetch("/api/whatsapp", {
       method: "POST",
@@ -396,6 +407,44 @@ export default function PresupuestosPage() {
       }),
     });
     window.open(buildWhatsAppWebUrl(b.patient_phone, msg, true), "_blank", "noopener,noreferrer");
+  }
+
+  async function ensureAndGetSignUrl(b: Budget): Promise<string> {
+    let token = b.sign_token?.trim() ?? "";
+    if (!token) {
+      const res = await fetch(`/api/budgets/${b.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "ensure_sign_token" }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        token = String(data.sign_token ?? "").trim();
+        if (token) {
+          setBudgets((prev) =>
+            prev.map((item) => (item.id === b.id ? { ...item, sign_token: token } : item))
+          );
+        }
+      }
+    }
+    if (!token || typeof window === "undefined") return "";
+    return `${window.location.origin}/presupuesto/firmar/${token}`;
+  }
+
+  async function copySignLink(b: Budget) {
+    const url = await ensureAndGetSignUrl(b);
+    if (!url) return;
+    await navigator.clipboard.writeText(url);
+    setCopiedSignId(b.id);
+    setTimeout(() => {
+      setCopiedSignId((curr) => (curr === b.id ? null : curr));
+    }, 2000);
+  }
+
+  async function openSignPage(b: Budget) {
+    const url = await ensureAndGetSignUrl(b);
+    if (!url) return;
+    window.open(url, "_blank", "noopener,noreferrer");
   }
 
   function triggerPrint(b: Budget) {
@@ -499,12 +548,27 @@ export default function PresupuestosPage() {
                     <div className="flex items-center gap-2.5 flex-wrap">
                       <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">{b.title}</h2>
                       <StatusBadge value={b.status} />
+                      {b.signed_at && b.signature_data_url && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/60 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                          <CheckCircle2 className="h-3 w-3" />
+                          Firmado · {formatDateAR(b.signed_at)}
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                       Paciente: <strong className="text-slate-700 dark:text-slate-300">{b.patient_name}</strong> (
                       {b.patient_phone}) · Cobertura: {b.insurance_name} ·{" "}
                       {b.professional_name ?? "Profesional"}
                     </p>
+                    {b.signed_at && b.signature_data_url && (
+                      <p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-0.5">
+                        Firmado electrónicamente por <strong>{b.signer_name}</strong> (DNI{" "}
+                        {b.signer_dni})
+                        {b.signature_hash
+                          ? ` · Cód. ${b.signature_hash.slice(0, 12).toUpperCase()}`
+                          : ""}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -530,6 +594,37 @@ export default function PresupuestosPage() {
                       <MessageCircle className="h-3.5 w-3.5" />
                       Enviar WA
                     </button>
+                    {!b.signed_at && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void openSignPage(b)}
+                          title="Abrir pantalla para que el paciente firme ahora desde este dispositivo"
+                          className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/50 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60"
+                        >
+                          <PenTool className="h-3.5 w-3.5" />
+                          Firmar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void copySignLink(b)}
+                          title="Copiar link único para que el paciente firme desde su celular"
+                          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                        >
+                          {copiedSignId === b.id ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-600" />
+                              Link copiado
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" />
+                              Link firma
+                            </>
+                          )}
+                        </button>
+                      </>
+                    )}
                     <button
                       onClick={() => openEditModal(b)}
                       className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
@@ -769,11 +864,39 @@ export default function PresupuestosPage() {
               <p className="text-[11px] text-slate-700">{DEFAULT_BUDGET_INTERRUPTION_TEXT}</p>
             </div>
 
-            <div className="flex justify-end mb-8">
-              <div className="w-48 border-t border-dashed border-slate-500 pt-1 text-center text-[11px] text-slate-600">
-                Firma del paciente
+            {printBudget.signed_at && printBudget.signature_data_url ? (
+              <div className="flex items-end justify-between gap-4 mb-8 pt-2">
+                <div className="text-[10px] text-slate-600 space-y-0.5">
+                  <p>
+                    Firmado electrónicamente por <strong>{printBudget.signer_name}</strong> · DNI{" "}
+                    <strong>{printBudget.signer_dni}</strong>
+                  </p>
+                  <p>
+                    Fecha: {formatDateAR(printBudget.signed_at)}
+                    {printBudget.signature_hash
+                      ? ` · Verif.: ${printBudget.signature_hash.slice(0, 16).toUpperCase()}`
+                      : ""}
+                  </p>
+                </div>
+                <div className="flex flex-col items-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={printBudget.signature_data_url}
+                    alt="Firma del paciente"
+                    className="h-12 w-auto object-contain mb-1"
+                  />
+                  <div className="w-52 border-t border-dashed border-emerald-600 pt-1 text-center text-[10px] font-semibold text-emerald-700">
+                    Firma electrónica del paciente
+                  </div>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="flex justify-end mb-8">
+                <div className="w-52 border-t border-dashed border-slate-500 pt-1 text-center text-[11px] text-slate-600">
+                  Firma, Aclaración y DNI del paciente
+                </div>
+              </div>
+            )}
 
             <div className="border-t border-slate-500 pt-3 text-[11px] text-slate-700 space-y-0.5">
               <p className="font-semibold">
@@ -807,6 +930,13 @@ export default function PresupuestosPage() {
             </div>
 
             <form onSubmit={saveBudget} className="space-y-4">
+              {editingBudget?.signed_at && (
+                <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 text-xs font-medium text-amber-800 dark:text-amber-200">
+                  Este presupuesto ya está firmado por {editingBudget.signer_name}. Si guardás
+                  modificaciones en los montos o prestaciones, la firma actual se anulará para que el
+                  paciente vuelva a firmar el presupuesto actualizado.
+                </div>
+              )}
               <div className="grid sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">

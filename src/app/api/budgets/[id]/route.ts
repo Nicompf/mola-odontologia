@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { getAuthenticatedAdmin, requireApiAuth } from "@/lib/auth-server";
+import { ensureBudgetSignToken } from "@/lib/budget-signature";
 import {
   parseBudgetOptions,
   resolveBudgetStatusAfterPaymentRevert,
@@ -37,10 +38,16 @@ export async function PATCH(
       paid_amount: number;
       status: string;
       notes: string;
+      signed_at?: string;
     }>(budgetId);
 
   if (!existing) {
     return Response.json({ error: "Presupuesto no encontrado." }, { status: 404 });
+  }
+
+  if (body.action === "ensure_sign_token") {
+    const signToken = await ensureBudgetSignToken(db, budgetId);
+    return Response.json({ sign_token: signToken });
   }
 
   // Si viene action === "revert_payment", revertimos el cobro en caja y recalculamos paid_amount/status
@@ -158,7 +165,14 @@ export async function PATCH(
             cash_payment_note = ?,
             credit_installments = ?,
             per_procedure_note = ?,
-            estimated_duration = ?
+            estimated_duration = ?,
+            signed_at = '',
+            signer_name = '',
+            signer_dni = '',
+            signature_data_url = '',
+            signer_ip = '',
+            signer_user_agent = '',
+            signature_hash = ''
         WHERE id = ?
       `).run(
         patientId,
@@ -227,6 +241,15 @@ export async function PATCH(
       session?.username ?? "panel",
       body.action === "revert_payment" ? "budget_payment_reverted" : "budget_payment_recorded",
       `budget=${budgetId} (${existing.title}) amount=${body.payment_amount ?? "revert"}`,
+      getClientIp(req)
+    );
+  } else if (Array.isArray(body.items) && existing.signed_at) {
+    const session = await getAuthenticatedAdmin();
+    await logAudit(
+      db,
+      session?.username ?? "panel",
+      "budget_signature_invalidated",
+      `budget=${budgetId} (${existing.title}) edited after signature`,
       getClientIp(req)
     );
   }

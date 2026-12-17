@@ -22,12 +22,15 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Rutas API: /api/auth siempre permitida; POST /api/appointments permitido para turnos web públicos
+  // Rutas API: /api/auth siempre permitida; POST /api/appointments y /api/budgets/sign/* públicos
   if (pathname.startsWith("/api/")) {
     if (pathname === "/api/auth") {
       return NextResponse.next();
     }
     if (pathname === "/api/appointments" && request.method === "POST") {
+      return NextResponse.next();
+    }
+    if (pathname.startsWith("/api/budgets/sign/")) {
       return NextResponse.next();
     }
     if (!session) {

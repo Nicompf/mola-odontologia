@@ -33,8 +33,28 @@ export interface BudgetPdfData {
   credit_installments?: number;
   per_procedure_note?: string;
   estimated_duration?: string;
+  sign_token?: string;
+  signed_at?: string;
+  signer_name?: string;
+  signer_dni?: string;
+  signature_data_url?: string;
+  signature_hash?: string;
   created_at: string;
   items: BudgetItemPdf[];
+}
+
+function formatSignedTimestampAR(iso: string): string {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return formatDateAR(iso);
+  try {
+    return new Intl.DateTimeFormat("es-AR", {
+      dateStyle: "short",
+      timeStyle: "short",
+      timeZone: "America/Argentina/Cordoba",
+    }).format(parsed);
+  } catch {
+    return formatDateAR(iso);
+  }
 }
 
 export interface BudgetClinicInfo {
@@ -365,17 +385,54 @@ export async function downloadBudgetPdf(budget: BudgetPdfData, clinic: BudgetCli
   doc.setTextColor(30, 41, 59);
   writeWrapped(DEFAULT_BUDGET_INTERRUPTION_TEXT, marginX, contentWidth, 4.3, "normal", 8.8);
 
-  // Firma del paciente
-  ensureSpace(16);
-  y += 7;
-  doc.setDrawColor(100, 116, 139);
-  doc.setLineDashPattern([1.5, 1.5], 0);
-  doc.line(pageWidth - marginX - 50, y, pageWidth - marginX, y);
-  doc.setLineDashPattern([], 0);
-  doc.setFont(fontFamily, "normal");
-  doc.setFontSize(8.5);
-  doc.setTextColor(51, 65, 85);
-  doc.text("Firma del paciente", pageWidth - marginX - 25, y + 4.5, { align: "center" });
+  // Firma del paciente (electrónica si fue firmado, o línea para papel)
+  if (budget.signature_data_url && budget.signed_at) {
+    ensureSpace(34);
+    y += 5;
+    const sigBoxW = 54;
+    const sigX = pageWidth - marginX - sigBoxW;
+    try {
+      doc.addImage(budget.signature_data_url, "PNG", sigX + 3, y, 48, 16);
+    } catch {
+      // Si la imagen fallara por formato, seguimos mostrando el sello textual
+    }
+    y += 17;
+    doc.setDrawColor(16, 185, 129);
+    doc.setLineDashPattern([1.2, 1.2], 0);
+    doc.line(sigX, y, pageWidth - marginX, y);
+    doc.setLineDashPattern([], 0);
+    doc.setFont(fontFamily, "bold");
+    doc.setFontSize(8.2);
+    doc.setTextColor(4, 120, 87);
+    doc.text("Firmado electrónicamente por el paciente", sigX + sigBoxW / 2, y + 4.2, {
+      align: "center",
+    });
+
+    doc.setFont(fontFamily, "normal");
+    doc.setFontSize(7.6);
+    doc.setTextColor(51, 65, 85);
+    const signerLabel = `${budget.signer_name || budget.patient_name}${
+      budget.signer_dni ? ` · DNI ${budget.signer_dni}` : ""
+    }`;
+    doc.text(signerLabel, marginX, y - 5);
+    const hashSnippet = budget.signature_hash
+      ? ` · Verif.: ${budget.signature_hash.slice(0, 16).toUpperCase()}`
+      : "";
+    doc.text(`Fecha y hora: ${formatSignedTimestampAR(budget.signed_at)}${hashSnippet}`, marginX, y - 1);
+  } else {
+    ensureSpace(16);
+    y += 7;
+    doc.setDrawColor(100, 116, 139);
+    doc.setLineDashPattern([1.5, 1.5], 0);
+    doc.line(pageWidth - marginX - 54, y, pageWidth - marginX, y);
+    doc.setLineDashPattern([], 0);
+    doc.setFont(fontFamily, "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(51, 65, 85);
+    doc.text("Firma, Aclaración y DNI del paciente", pageWidth - marginX - 27, y + 4.5, {
+      align: "center",
+    });
+  }
 
   drawFooter();
 

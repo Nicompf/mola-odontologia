@@ -149,6 +149,14 @@ const SCHEMA_TABLES_SQL = `
     per_procedure_note TEXT NOT NULL DEFAULT 'Sino, ir abonando a medida que se realiza cada prestación, teniendo en cuenta que las prótesis y provisorios se pagan en su totalidad.',
     estimated_duration TEXT NOT NULL DEFAULT '40-60 días',
     last_collection_notice_at TEXT NOT NULL DEFAULT '',
+    sign_token TEXT NOT NULL DEFAULT '',
+    signed_at TEXT NOT NULL DEFAULT '',
+    signer_name TEXT NOT NULL DEFAULT '',
+    signer_dni TEXT NOT NULL DEFAULT '',
+    signature_data_url TEXT NOT NULL DEFAULT '',
+    signer_ip TEXT NOT NULL DEFAULT '',
+    signer_user_agent TEXT NOT NULL DEFAULT '',
+    signature_hash TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
   );
 
@@ -694,6 +702,14 @@ async function migrateSchema(db: AsyncDb) {
     "TEXT NOT NULL DEFAULT 'Sino, ir abonando a medida que se realiza cada prestación, teniendo en cuenta que las prótesis y provisorios se pagan en su totalidad.'"
   );
   await ensureColumn(db, "budgets", "estimated_duration", "TEXT NOT NULL DEFAULT '40-60 días'");
+  await ensureColumn(db, "budgets", "sign_token", "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, "budgets", "signed_at", "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, "budgets", "signer_name", "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, "budgets", "signer_dni", "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, "budgets", "signature_data_url", "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, "budgets", "signer_ip", "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, "budgets", "signer_user_agent", "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, "budgets", "signature_hash", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, "budget_items", "phase", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(
     db,
