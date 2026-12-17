@@ -11,7 +11,8 @@ export type WholeToothSymbol =
   | "protesis"
   | "sellador"
   | "no_erupcionado"
-  | "implante";
+  | "implante"
+  | "endodoncia";
 export type OdontogramTool = "restauracion" | WholeToothSymbol | "borrar";
 
 export interface ToothState {
@@ -44,6 +45,7 @@ const TOOL_OPTIONS: { value: OdontogramTool; label: string }[] = [
   { value: "sellador", label: "Sellador (▲)" },
   { value: "no_erupcionado", label: "No erupcionado (NE)" },
   { value: "implante", label: "Implante (I)" },
+  { value: "endodoncia", label: "Endodoncia (E)" },
   { value: "borrar", label: "Borrar" },
 ];
 
@@ -238,6 +240,19 @@ function ToothCell({
                 NE
               </text>
             )}
+            {symbol.kind === "endodoncia" && (
+              <text
+                x="13"
+                y="19"
+                textAnchor="middle"
+                fontSize="14"
+                fontWeight="800"
+                fontFamily="sans-serif"
+                fill={symbolStrokeColor(symbol.status)}
+              >
+                E
+              </text>
+            )}
           </svg>
         )}
       </div>
@@ -407,7 +422,7 @@ export function Odontogram({
             Odontograma Digital
           </h3>
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Tocá cada cara del diente (Restauración) o la pieza completa (Extracción, Corona, Prótesis, Sellador, No erupcionado, Implante)
+            Tocá cada cara del diente (Restauración) o la pieza completa (Extracción, Corona, Prótesis, Sellador, No erupcionado, Implante, Endodoncia)
           </p>
         </div>
 
@@ -566,6 +581,9 @@ export function Odontogram({
           </span>
           <span>
             <strong className="font-mono">I</strong> - Implante
+          </span>
+          <span>
+            <strong className="font-mono">E</strong> - Endodoncia
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-3 font-semibold">
