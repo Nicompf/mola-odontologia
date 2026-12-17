@@ -32,6 +32,7 @@ export async function PATCH(
       claim_id: number | null;
       insurance_id: number | null;
       professional_id: number | null;
+      affiliate_name: string;
     }>(movementId);
 
   if (!existing) {
@@ -57,6 +58,16 @@ export async function PATCH(
       : body.professional_id !== undefined
         ? Number(body.professional_id)
         : existing.professional_id;
+  const nextInsuranceId =
+    body.insurance_id === null || body.insurance_id === ""
+      ? null
+      : body.insurance_id !== undefined
+        ? Number(body.insurance_id)
+        : existing.insurance_id;
+  const nextAffiliateName =
+    body.affiliate_name !== undefined
+      ? String(body.affiliate_name ?? "").trim()
+      : (existing.affiliate_name ?? "");
 
   if (!Number.isFinite(nextAmount) || nextAmount <= 0) {
     return Response.json(
@@ -72,7 +83,8 @@ export async function PATCH(
       .prepare(`
         UPDATE cash_movements
         SET date = ?, type = ?, category = ?, description = ?, amount = ?,
-            payment_method = ?, patient_id = ?, professional_id = ?
+            payment_method = ?, patient_id = ?, professional_id = ?,
+            insurance_id = ?, affiliate_name = ?
         WHERE id = ?
       `)
       .run(
@@ -84,6 +96,8 @@ export async function PATCH(
         nextMethod,
         nextPatientId,
         nextProfId,
+        nextInsuranceId,
+        nextAffiliateName,
         movementId
       );
 

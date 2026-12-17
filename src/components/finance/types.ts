@@ -12,6 +12,7 @@ export interface CashMovement {
   claim_id?: number | null;
   patient_name: string | null;
   affiliate_name?: string | null;
+  insurance_id?: number | null;
   insurance_name: string | null;
   professional_id: number | null;
   professional_name: string | null;

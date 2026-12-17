@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Pencil,
   Plus,
   Search,
   Shield,
@@ -115,7 +116,6 @@ export function MonthlyResultsTab({
   // Pagos / ingresos de Obras Sociales
   const [insIncomeChoice, setInsIncomeChoice] = useState("");
   const [insIncomeCustomName, setInsIncomeCustomName] = useState("");
-  const [insIncomeAffiliate, setInsIncomeAffiliate] = useState("");
   const [insIncomeDesc, setInsIncomeDesc] = useState("");
   const [insIncomeAmount, setInsIncomeAmount] = useState("");
   const [insIncomeMethod, setInsIncomeMethod] = useState<string>("Transferencia");
@@ -124,6 +124,18 @@ export function MonthlyResultsTab({
   const [insIncomeMsg, setInsIncomeMsg] = useState<{ text: string; targetMonth?: string; isError?: boolean } | null>(null);
   const [insIncomeSearch, setInsIncomeSearch] = useState("");
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
+
+  // Modal editar movimiento (Ingresos / Egresos)
+  const [editingMov, setEditingMov] = useState<CashMovement | null>(null);
+  const [editDate, setEditDate] = useState("");
+  const [editCategory, setEditCategory] = useState("");
+  const [editDesc, setEditDesc] = useState("");
+  const [editAffiliate, setEditAffiliate] = useState("");
+  const [editInsuranceId, setEditInsuranceId] = useState("");
+  const [editAmount, setEditAmount] = useState("");
+  const [editMethod, setEditMethod] = useState<string>("Efectivo");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState("");
 
   const incomeHistory = useHistoricalMovements(insIncomeSearch, "ingreso", historyRefreshKey);
   const expenseHistory = useHistoricalMovements(expSearch, "egreso", historyRefreshKey);
@@ -235,6 +247,50 @@ export function MonthlyResultsTab({
     }
   }
 
+  function openEditMovement(mov: CashMovement) {
+    setEditError("");
+    setEditingMov(mov);
+    setEditDate(mov.date || data.today);
+    setEditCategory(mov.category ?? "");
+    setEditDesc(mov.description ?? "");
+    setEditAffiliate(mov.affiliate_name?.trim() || mov.patient_name?.trim() || "");
+    setEditInsuranceId(mov.insurance_id ? String(mov.insurance_id) : "");
+    setEditAmount(String(mov.amount ?? ""));
+    setEditMethod(mov.payment_method || "Efectivo");
+  }
+
+  async function saveMovementEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingMov) return;
+    setEditError("");
+    setSavingEdit(true);
+    try {
+      const res = await fetch(`/api/cash/${editingMov.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          date: editDate || editingMov.date,
+          category: editCategory.trim(),
+          description: editDesc.trim(),
+          affiliate_name: editAffiliate.trim(),
+          insurance_id: editInsuranceId ? Number(editInsuranceId) : null,
+          amount: Number(editAmount),
+          payment_method: editMethod,
+        }),
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setEditError(result.error ?? "No se pudo actualizar el movimiento.");
+        return;
+      }
+      setEditingMov(null);
+      setHistoryRefreshKey((k) => k + 1);
+      await onRefresh();
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
   async function addInsuranceIncome(e: React.FormEvent) {
     e.preventDefault();
     setInsIncomeMsg(null);
@@ -252,7 +308,6 @@ export function MonthlyResultsTab({
           action: "add_insurance_income",
           insurance_id: isCustom ? null : Number(activeChoice),
           custom_insurance_name: isCustom ? insIncomeCustomName.trim() : "",
-          affiliate_name: insIncomeAffiliate.trim(),
           description: insIncomeDesc.trim(),
           amount: Number(insIncomeAmount),
           payment_method: insIncomeMethod,
@@ -270,7 +325,6 @@ export function MonthlyResultsTab({
 
       setInsIncomeAmount("");
       setInsIncomeDesc("");
-      setInsIncomeAffiliate("");
       if (isCustom) setInsIncomeCustomName("");
 
       const payYm = payDate.slice(0, 7);
@@ -1160,21 +1214,6 @@ export function MonthlyResultsTab({
               )}
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Afiliado / Paciente (opcional)
-                </label>
-                <input
-                  list="mola-affiliates-list"
-                  value={insIncomeAffiliate}
-                  onChange={(e) => {
-                    setInsIncomeAffiliate(e.target.value);
-                    setInsIncomeMsg(null);
-                  }}
-                  placeholder="Nombre del afiliado..."
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
                   Detalle / Período (opcional)
                 </label>
                 <input
@@ -1409,15 +1448,25 @@ export function MonthlyResultsTab({
                           <td className="py-2.5 text-right font-bold text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
                             +{formatMoney(inc.amount)}
                           </td>
-                          <td className="py-2.5 text-right pl-2">
-                            <button
-                              type="button"
-                              onClick={() => void deleteMovement(inc.id)}
-                              title="Eliminar pago"
-                              className="p-1 text-slate-400 hover:text-rose-600"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                          <td className="py-2.5 text-right pl-2 whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => openEditMovement(inc)}
+                                title="Editar movimiento"
+                                className="p-1 text-slate-400 hover:text-blue-600"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void deleteMovement(inc.id)}
+                                title="Eliminar pago"
+                                className="p-1 text-slate-400 hover:text-rose-600"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                         );
@@ -1557,15 +1606,25 @@ export function MonthlyResultsTab({
                             <td className="py-2.5 text-right font-bold text-rose-700 dark:text-rose-300 whitespace-nowrap">
                               -{formatMoney(ex.amount)}
                             </td>
-                            <td className="py-2.5 text-right pl-2">
-                              <button
-                                type="button"
-                                onClick={() => void deleteMovement(ex.id)}
-                                title="Eliminar movimiento"
-                                className="p-1 text-slate-400 hover:text-rose-600"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
+                            <td className="py-2.5 text-right pl-2 whitespace-nowrap">
+                              <div className="inline-flex items-center justify-end gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditMovement(ex)}
+                                  title="Editar movimiento"
+                                  className="p-1 text-slate-400 hover:text-blue-600"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void deleteMovement(ex.id)}
+                                  title="Eliminar movimiento"
+                                  className="p-1 text-slate-400 hover:text-rose-600"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
                             </td>
                           </tr>
                           );
@@ -1579,6 +1638,155 @@ export function MonthlyResultsTab({
           </div>
         );
       })()}
+
+      {editingMov && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={saveMovementEdit}
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-5 shadow-xl space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
+                Editar {editingMov.type === "ingreso" ? "Ingreso" : "Egreso"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingMov(null)}
+                className="p-1 text-slate-400 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Fecha
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={editDate}
+                  onChange={(e) => setEditDate(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Medio
+                </label>
+                <select
+                  value={editMethod}
+                  onChange={(e) => setEditMethod(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs"
+                >
+                  {PAYMENT_METHODS.map((pm) => (
+                    <option key={pm} value={pm}>
+                      {pm}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Detalle / Descripción
+              </label>
+              <input
+                value={editDesc}
+                onChange={(e) => setEditDesc(e.target.value)}
+                placeholder="Detalle del movimiento..."
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Afiliado / Paciente (opcional)
+                </label>
+                <input
+                  list="mola-affiliates-list"
+                  value={editAffiliate}
+                  onChange={(e) => setEditAffiliate(e.target.value)}
+                  placeholder="Nombre..."
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Categoría
+                </label>
+                <input
+                  value={editCategory}
+                  onChange={(e) => setEditCategory(e.target.value)}
+                  placeholder="Categoría..."
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                />
+              </div>
+            </div>
+
+            {editingMov.type === "ingreso" && data.insurances.length > 0 && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Obra Social (opcional)
+                </label>
+                <select
+                  value={editInsuranceId}
+                  onChange={(e) => setEditInsuranceId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                >
+                  <option value="">Particular / Sin O.S.</option>
+                  {data.insurances.map((ins) => (
+                    <option key={ins.id} value={ins.id}>
+                      {ins.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Importe ($) *
+              </label>
+              <input
+                type="number"
+                required
+                min={1}
+                step="any"
+                value={editAmount}
+                onChange={(e) => setEditAmount(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-semibold"
+              />
+            </div>
+
+            {editError && (
+              <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                {editError}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingMov(null)}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {savingEdit ? "Guardando..." : "Guardar cambios"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
