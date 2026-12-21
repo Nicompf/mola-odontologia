@@ -135,8 +135,15 @@ export async function PATCH(
     }
 
     const existingNote = await db
-      .prepare("SELECT id, billed_date, billed FROM clinical_notes WHERE id = ? AND patient_id = ?")
-      .get<{ id: number; billed_date?: string; billed?: number }>(noteId, patientId);
+      .prepare(
+        "SELECT id, billed_date, billed, professional_name FROM clinical_notes WHERE id = ? AND patient_id = ?"
+      )
+      .get<{
+        id: number;
+        billed_date?: string;
+        billed?: number;
+        professional_name?: string;
+      }>(noteId, patientId);
     if (!existingNote) {
       return Response.json({ error: "Registro no encontrado." }, { status: 404 });
     }
@@ -153,12 +160,16 @@ export async function PATCH(
         : existingNote.billed
           ? 1
           : 0;
+    const nextProfessionalName =
+      body.professional_name !== undefined
+        ? String(body.professional_name ?? "").trim()
+        : (existingNote.professional_name ?? "");
 
     await db
       .prepare(
-        "UPDATE clinical_notes SET billed_date = ?, billed = ? WHERE id = ? AND patient_id = ?"
+        "UPDATE clinical_notes SET billed_date = ?, billed = ?, professional_name = ? WHERE id = ? AND patient_id = ?"
       )
-      .run(nextBilledDate, nextBilled, noteId, patientId);
+      .run(nextBilledDate, nextBilled, nextProfessionalName, noteId, patientId);
 
     const note = await db
       .prepare("SELECT * FROM clinical_notes WHERE id = ?")

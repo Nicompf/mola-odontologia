@@ -194,6 +194,7 @@ export default function PacientesPage() {
   const [counts, setCounts] = useState({ total: 0, web: 0, panel: 0 });
   const [ephemeralWarning, setEphemeralWarning] = useState(false);
   const [insurances, setInsurances] = useState<Insurance[]>([]);
+  const [professionals, setProfessionals] = useState<{ id: number; name: string }[]>([]);
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState<"Todos" | "Web" | "Panel">("Todos");
   const [selectedDetail, setSelectedDetail] = useState<PatientDetail | null>(null);
@@ -297,6 +298,22 @@ export default function PacientesPage() {
       cancelled = true;
     };
   }, [search, sourceFilter, reloadTick]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadProfessionals() {
+      const res = await fetch("/api/bootstrap", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!cancelled) {
+        setProfessionals(data.professionals ?? []);
+      }
+    }
+    void loadProfessionals();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function loadPatients() {
     setReloadTick((n) => n + 1);
@@ -575,7 +592,7 @@ export default function PacientesPage() {
 
   async function updateClinicalNoteBilling(
     noteId: number,
-    updates: { billed_date?: string; billed?: boolean }
+    updates: { billed_date?: string; billed?: boolean; professional_name?: string }
   ) {
     if (!selectedDetail) return;
     const currentPatientId = selectedDetail.patient.id;
@@ -589,6 +606,9 @@ export default function PacientesPage() {
                 ...item,
                 ...(updates.billed_date !== undefined ? { billed_date: updates.billed_date } : {}),
                 ...(updates.billed !== undefined ? { billed: updates.billed ? 1 : 0 } : {}),
+                ...(updates.professional_name !== undefined
+                  ? { professional_name: updates.professional_name }
+                  : {}),
               }
             : item
         ),
@@ -1347,45 +1367,75 @@ export default function PacientesPage() {
                               </p>
                             )}
                             <div
-                              className={`pt-1.5 border-t flex flex-wrap items-center justify-end gap-2 ${
+                              className={`pt-1.5 border-t space-y-1.5 ${
                                 cn.billed
                                   ? "border-emerald-200/80 dark:border-emerald-800/70"
                                   : "border-slate-200/70 dark:border-slate-700/70"
                               }`}
                             >
-                              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                                Facturado
-                              </span>
-                              <input
-                                type="date"
-                                value={cn.billed_date ?? ""}
-                                onChange={(e) =>
-                                  void updateClinicalNoteBilling(cn.id, {
-                                    billed_date: e.target.value,
-                                  })
-                                }
-                                aria-label="Facturado"
-                                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] text-slate-800 dark:text-slate-100"
-                              />
-                              <button
-                                type="button"
-                                role="checkbox"
-                                aria-checked={Boolean(cn.billed)}
-                                aria-label={cn.billed ? "Facturado" : "Marcar como facturado"}
-                                title={cn.billed ? "Facturado (clic para desmarcar)" : "Marcar como facturado"}
-                                onClick={() =>
-                                  void updateClinicalNoteBilling(cn.id, {
-                                    billed: !cn.billed,
-                                  })
-                                }
-                                className={`h-6 w-6 rounded-md border flex items-center justify-center transition-colors shrink-0 ${
-                                  cn.billed
-                                    ? "border-emerald-500 bg-emerald-500 text-white shadow-sm"
-                                    : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-transparent hover:border-emerald-400"
-                                }`}
-                              >
-                                <Check className="h-3.5 w-3.5 stroke-[3]" />
-                              </button>
+                              <div className="flex flex-wrap items-center justify-end gap-2">
+                                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                  Facturado
+                                </span>
+                                <input
+                                  type="date"
+                                  value={cn.billed_date ?? ""}
+                                  onChange={(e) =>
+                                    void updateClinicalNoteBilling(cn.id, {
+                                      billed_date: e.target.value,
+                                    })
+                                  }
+                                  aria-label="Facturado"
+                                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] text-slate-800 dark:text-slate-100"
+                                />
+                                <button
+                                  type="button"
+                                  role="checkbox"
+                                  aria-checked={Boolean(cn.billed)}
+                                  aria-label={cn.billed ? "Facturado" : "Marcar como facturado"}
+                                  title={cn.billed ? "Facturado (clic para desmarcar)" : "Marcar como facturado"}
+                                  onClick={() =>
+                                    void updateClinicalNoteBilling(cn.id, {
+                                      billed: !cn.billed,
+                                    })
+                                  }
+                                  className={`h-6 w-6 rounded-md border flex items-center justify-center transition-colors shrink-0 ${
+                                    cn.billed
+                                      ? "border-emerald-500 bg-emerald-500 text-white shadow-sm"
+                                      : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-transparent hover:border-emerald-400"
+                                  }`}
+                                >
+                                  <Check className="h-3.5 w-3.5 stroke-[3]" />
+                                </button>
+                              </div>
+                              <div className="flex flex-wrap items-center justify-end gap-2">
+                                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                  Prestador
+                                </span>
+                                <select
+                                  value={cn.professional_name ?? ""}
+                                  onChange={(e) =>
+                                    void updateClinicalNoteBilling(cn.id, {
+                                      professional_name: e.target.value,
+                                    })
+                                  }
+                                  aria-label="Prestador"
+                                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] text-slate-800 dark:text-slate-100"
+                                >
+                                  <option value="">-- Seleccionar --</option>
+                                  {professionals.map((pr) => (
+                                    <option key={pr.id} value={pr.name}>
+                                      {pr.name}
+                                    </option>
+                                  ))}
+                                  {cn.professional_name &&
+                                    !professionals.some((pr) => pr.name === cn.professional_name) && (
+                                      <option value={cn.professional_name}>
+                                        {cn.professional_name}
+                                      </option>
+                                    )}
+                                </select>
+                              </div>
                             </div>
                           </>
                         )}
@@ -1456,6 +1506,7 @@ export default function PacientesPage() {
               <Odontogram
                 key={selectedDetail.patient.id}
                 patientId={selectedDetail.patient.id}
+                patientName={selectedDetail.patient.full_name}
                 initialData={parseOdontogramJson(selectedDetail.patient.odontogram_json)}
                 onSaved={(serialized) => {
                   setSelectedDetail((prev) =>

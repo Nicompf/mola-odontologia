@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Check, Eraser } from "lucide-react";
+import { AlertTriangle, Check, Eraser, FileDown } from "lucide-react";
+import { downloadOdontogramJpg } from "@/lib/odontogram-jpg";
 
 export type OdontogramStatus = "realizado" | "a_realizar" | "realizado_a_realizar";
 export type ToothSurfaceKey = "top" | "left" | "center" | "right" | "bottom";
@@ -262,10 +263,12 @@ function ToothCell({
 
 export function Odontogram({
   patientId,
+  patientName,
   initialData,
   onSaved,
 }: {
   patientId: number;
+  patientName?: string;
   initialData: OdontogramState;
   onSaved?: (serialized: string) => void;
 }) {
@@ -472,6 +475,22 @@ export function Odontogram({
         </div>
 
         <div className="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              downloadOdontogramJpg({
+                data,
+                observations,
+                patientName,
+                patientId,
+              })
+            }
+            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 dark:border-blue-800/60 bg-blue-50 dark:bg-blue-950/50 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60"
+            title="Descargar odontograma en formato JPG"
+          >
+            <FileDown className="h-3.5 w-3.5" />
+            Descargar JPG
+          </button>
           <button
             type="button"
             onClick={() => setConfirmClear(true)}
