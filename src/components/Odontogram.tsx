@@ -278,7 +278,7 @@ export function Odontogram({
   const [status, setStatus] = useState<OdontogramStatus>("a_realizar");
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
-  const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<null | "clear" | "download_jpg">(null);
   const obsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestTeethRef = useRef<OdontogramData>(initialData.teeth);
   const lastSavedObsRef = useRef<string>(initialData.observations);
@@ -342,7 +342,7 @@ export function Odontogram({
   }
 
   function handleClickSurface(code: string, surface: ToothSurfaceKey) {
-    setConfirmClear(false);
+    setConfirmAction(null);
     const current = data[code] ?? {};
     const prevSurfaces = current.surfaces ?? {};
     const nextSurfaces = { ...prevSurfaces };
@@ -367,7 +367,7 @@ export function Odontogram({
   }
 
   function handleClickWholeTooth(code: string) {
-    setConfirmClear(false);
+    setConfirmAction(null);
     const next: OdontogramData = { ...data };
 
     if (tool === "borrar") {
@@ -477,14 +477,7 @@ export function Odontogram({
         <div className="ml-auto flex items-center gap-2">
           <button
             type="button"
-            onClick={() =>
-              downloadOdontogramJpg({
-                data,
-                observations,
-                patientName,
-                patientId,
-              })
-            }
+            onClick={() => setConfirmAction("download_jpg")}
             className="inline-flex items-center gap-1 rounded-lg border border-blue-200 dark:border-blue-800/60 bg-blue-50 dark:bg-blue-950/50 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60"
             title="Descargar odontograma en formato JPG"
           >
@@ -493,7 +486,7 @@ export function Odontogram({
           </button>
           <button
             type="button"
-            onClick={() => setConfirmClear(true)}
+            onClick={() => setConfirmAction("clear")}
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800"
             title="Al limpiar se borrará todo lo cargado en el odontograma"
           >
@@ -503,38 +496,52 @@ export function Odontogram({
         </div>
       </div>
 
-      {confirmClear && (
+      {confirmAction && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setConfirmClear(false)}
+          onClick={() => setConfirmAction(null)}
         >
           <div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="odontogram-clear-title"
+            aria-labelledby="odontogram-action-title"
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-5 shadow-xl space-y-4"
           >
             <div className="flex items-start gap-3">
-              <div className="h-9 w-9 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/60 flex items-center justify-center shrink-0">
-                <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+              <div
+                className={`h-9 w-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                  confirmAction === "clear"
+                    ? "bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/60"
+                    : "bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-800/60"
+                }`}
+              >
+                {confirmAction === "clear" ? (
+                  <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+                ) : (
+                  <FileDown className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                )}
               </div>
               <div className="space-y-1">
                 <h4
-                  id="odontogram-clear-title"
+                  id="odontogram-action-title"
                   className="text-sm font-bold text-slate-900 dark:text-slate-100"
                 >
-                  ¿Limpiar odontograma completo?
+                  {confirmAction === "clear"
+                    ? "¿Limpiar odontograma completo?"
+                    : "¿Descargar odontograma en JPG?"}
                 </h4>
                 <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Se borrarán todas las piezas marcadas y las observaciones cargadas en este odontograma.
+                  {confirmAction === "clear"
+                    ? "Se borrarán todas las piezas marcadas y las observaciones cargadas en este odontograma."
+                    : "Se generará y descargará la imagen JPG con el odontograma y observaciones actuales."}
                 </p>
               </div>
             </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setConfirmClear(false)}
+                onClick={() => setConfirmAction(null)}
                 className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
               >
                 Cancelar
@@ -542,13 +549,27 @@ export function Odontogram({
               <button
                 type="button"
                 onClick={() => {
-                  setConfirmClear(false);
-                  setObservations("");
-                  void persistOdontogram({}, "");
+                  const action = confirmAction;
+                  setConfirmAction(null);
+                  if (action === "clear") {
+                    setObservations("");
+                    void persistOdontogram({}, "");
+                  } else {
+                    downloadOdontogramJpg({
+                      data,
+                      observations,
+                      patientName,
+                      patientId,
+                    });
+                  }
                 }}
-                className="rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+                className={`rounded-xl px-3.5 py-2 text-xs font-semibold text-white ${
+                  confirmAction === "clear"
+                    ? "bg-rose-600 hover:bg-rose-700"
+                    : "bg-blue-600 hover:bg-blue-700"
+                }`}
               >
-                Sí, limpiar
+                {confirmAction === "clear" ? "Sí, limpiar" : "Sí, descargar"}
               </button>
             </div>
           </div>
